@@ -255,7 +255,11 @@ class DiodLEDController:
         await self.async_send_commands(self.get_rgbw_commands(r, g, b, w, zone=zone))
 
     async def async_set_rainbow(self, on: bool, zone: int = 0x01) -> None:
-        """Activate rainbow mode."""
+        """Activate or deactivate the rainbow effect.
+
+        Deactivation powers the controller off, since there is no dedicated
+        'rainbow off' command on the hardware.
+        """
         cmd = self.get_rainbow_command(on, zone=zone)
         if cmd:
             await self.async_send_commands([cmd])
