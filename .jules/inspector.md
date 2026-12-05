@@ -1,0 +1,10 @@
+## 2026-12-05 - Rainbow command coverage + detect-secrets pragma gotcha
+**Learning:** `pytest --cov` is not installed (can't add deps), so gap-hunt by grepping
+function names against `tests/`. Note `testpaths = ["tests"]` — the root-level
+`test_*.py` files are hardware scripts, not part of the suite. Gotcha for any test that
+embeds long hex literals: detect-secrets' `# pragma: allowlist secret` is only honored on
+the SAME line as the literal, and ruff-format (line-length 88) will wrap a long assert and
+split the comment from the literal, re-triggering the hook. Safe pattern:
+`expected = bytes.fromhex("...")  # pragma: allowlist secret` on one short line, then
+assert against the variable. (tests/test_rainbow.py currently tripped this — see that run's
+result.json findings.)
