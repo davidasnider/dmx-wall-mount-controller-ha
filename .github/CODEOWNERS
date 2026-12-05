@@ -1,0 +1,3 @@
+# Default code owner for everything in the repo.
+# Auto-requests a review from this user on every PR.
+* @davidasnider
