@@ -6,5 +6,5 @@ embeds long hex literals: detect-secrets' `# pragma: allowlist secret` is only h
 the SAME line as the literal, and ruff-format (line-length 88) will wrap a long assert and
 split the comment from the literal, re-triggering the hook. Safe pattern:
 `expected = bytes.fromhex("...")  # pragma: allowlist secret` on one short line, then
-assert against the variable. (tests/test_rainbow.py currently tripped this — see that run's
-result.json findings.)
+assert against the variable. (tests/test_rainbow.py uses exactly this pattern: every pragma
+line is under 88 chars, so ruff-format keeps the comment attached and detect-secrets passes.)
