@@ -1,3 +1,5 @@
+"""Handle communication with the DiodeLED DMX Controller over raw TCP."""
+
 import asyncio
 import logging
 import time
