@@ -8,3 +8,10 @@ split the comment from the literal, re-triggering the hook. Safe pattern:
 `expected = bytes.fromhex("...")  # pragma: allowlist secret` on one short line, then
 assert against the variable. (tests/test_rainbow.py uses exactly this pattern: every pragma
 line is under 88 chars, so ruff-format keeps the comment attached and detect-secrets passes.)
+
+## 2026-12-07 - Entity helper coverage gap
+**Learning:** entity.py's `configured_zones`/`zone_unique_id` had no direct tests despite
+deciding entity IDs and zone fan-out. They are pure functions taking a SimpleNamespace-style
+entry (only `.options` / `.entry_id` needed), so they test without any HA stubs beyond conftest.
+Most other gaps (MAC canonicalization, migration, discovery security) are already covered by
+test_config_flow.py and test_init.py.
