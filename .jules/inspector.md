@@ -15,3 +15,10 @@ deciding entity IDs and zone fan-out. They are pure functions taking a SimpleNam
 entry (only `.options` / `.entry_id` needed), so they test without any HA stubs beyond conftest.
 Most other gaps (MAC canonicalization, migration, discovery security) are already covered by
 test_config_flow.py and test_init.py.
+
+## 2026-12-10 - Command value math gap
+**Learning:** get_brightness_command/get_speed_command are always mocked in
+test_light.py/test_number.py, so their real scaling/clamping math was untested;
+covered in tests/test_command_values.py. Discovery, framing and light state
+machinery are already well covered — future runs should look elsewhere (e.g.
+config_flow validation branches) rather than re-auditing those files.
