@@ -8,3 +8,6 @@
 
 ## 2026-12-07 - Added missing module docstring to dmx_controller.py
 **Learning:** The 2026-12-03 entry's claim that dmx_controller.py has a module docstring was wrong — it did not (discovery.py also lacks one). dmx_controller.py now has one; discovery.py remains the only module without a module docstring if a future run wants it. All README claims re-verified correct this run: speed slider 1-10 with restore (number.py), zones options flow multi_select (config_flow.py DiodLEDOptionsFlow), reconfigure step, discovery host-from-source-address + MAC dedupe/canonicalization (discovery.py/config_flow.py), brand icons present, CLI --ip/--port defaults 8899 with DMX_IP env in all four test scripts, brightness 0 maps to step 1.
+
+## 2026-12-11 - Added module docstring to discovery.py
+**Learning:** discovery.py now has a module docstring. Remaining modules without one: config_flow.py (new finding — the 2026-12-07 entry claimed discovery.py was the only one, but config_flow.py also lacks a module docstring). README discovery claims re-verified correct: UDP 48899, HF-LPB100 marker, `<IP>,<MAC>,<HARDWARE_ID>` payload order (parts[0]=IP, parts[1]=MAC), host-from-source-address behavior.

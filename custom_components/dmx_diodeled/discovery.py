@@ -1,3 +1,5 @@
+"""Handle automatic discovery of DiodeLED DMX Controllers over UDP broadcasts."""
+
 import asyncio
 import logging
 import time
