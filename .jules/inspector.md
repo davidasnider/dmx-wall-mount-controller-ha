@@ -22,3 +22,12 @@ test_light.py/test_number.py, so their real scaling/clamping math was untested;
 covered in tests/test_command_values.py. Discovery, framing and light state
 machinery are already well covered — future runs should look elsewhere (e.g.
 config_flow validation branches) rather than re-auditing those files.
+
+## 2026-12-12 - RGBW clamp coverage
+**Learning:** light.py's async_turn_on clamps twice on the RGBW path: min(255, r+w)
+in the mix and then min(..., 254) in the RGB branch. The first clamp is
+behaviorally redundant (the second is stricter), so tests can only pin the
+observable contract: channel 255 never reaches get_rgb_commands and stored state
+matches. Covered in tests/test_light_rgbw_clamping.py. Remaining untested spots
+are tiny (number restore with last_state=None, config_flow options no_zones edge);
+the repo is now well covered — future runs may legitimately find nothing.
