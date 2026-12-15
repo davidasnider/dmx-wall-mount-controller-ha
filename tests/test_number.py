@@ -76,6 +76,21 @@ async def test_set_value_failure_keeps_previous_value(
 
 
 @pytest.mark.asyncio
+async def test_restore_without_previous_state_keeps_value_untouched(
+    speed: DiodLEDSpeed,
+) -> None:
+    """A first-time setup has no restorable state; the guard must return early
+    without touching the value (removing it would crash on None.state)."""
+    # Sentinel: the early return must leave whatever is stored untouched.
+    speed._attr_native_value = 5
+    speed.async_get_last_state = unittest.mock.AsyncMock(return_value=None)
+
+    await speed.async_added_to_hass()
+
+    assert speed._attr_native_value == 5
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("state", "expected"),
     [("6.0", 6.0), ("unknown", None), ("unavailable", None), ("42", None)],
