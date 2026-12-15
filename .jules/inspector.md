@@ -31,3 +31,11 @@ observable contract: channel 255 never reaches get_rgb_commands and stored state
 matches. Covered in tests/test_light_rgbw_clamping.py. Remaining untested spots
 are tiny (number restore with last_state=None, config_flow options no_zones edge);
 the repo is now well covered — future runs may legitimately find nothing.
+
+## 2026-12-15 - Last flagged gap closed (number restore None guard)
+**Learning:** The `last_state=None` early-return in DiodLEDSpeed.async_added_to_hass was
+the last gap named in previous entries; now covered by
+tests/test_number.py::test_restore_without_previous_state_keeps_value_untouched (sentinel
+value proves the guard returns without touching state; removing the guard fails the test).
+The repo is essentially fully covered — future runs should expect no_change unless a new
+source file or feature lands.
