@@ -1,3 +1,5 @@
+"""Config flow for setting up and reconfiguring DiodeLED DMX Controllers."""
+
 from typing import Any
 
 import voluptuous as vol

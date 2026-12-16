@@ -11,3 +11,6 @@
 
 ## 2026-12-11 - Added module docstring to discovery.py
 **Learning:** discovery.py now has a module docstring. Remaining modules without one: config_flow.py (new finding — the 2026-12-07 entry claimed discovery.py was the only one, but config_flow.py also lacks a module docstring). README discovery claims re-verified correct: UDP 48899, HF-LPB100 marker, `<IP>,<MAC>,<HARDWARE_ID>` payload order (parts[0]=IP, parts[1]=MAC), host-from-source-address behavior.
+
+## 2026-12-15 - Added module docstring to config_flow.py
+**Learning:** Every module in custom_components/dmx_diodeled now has a module docstring (config_flow.py was the last one). Future scribe runs should look beyond missing docstrings — README claims were re-verified in prior runs, so consider docstring-vs-body mismatches or undocumented public helpers instead.
