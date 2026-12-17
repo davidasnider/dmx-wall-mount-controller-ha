@@ -39,3 +39,11 @@ tests/test_number.py::test_restore_without_previous_state_keeps_value_untouched 
 value proves the guard returns without touching state; removing the guard fails the test).
 The repo is essentially fully covered — future runs should expect no_change unless a new
 source file or feature lands.
+
+## 2026-12-17 - MAC helper direct coverage
+**Learning:** The 2026-12-07 entry claimed MAC canonicalization was covered by
+test_config_flow.py, but that was only indirect happy-path coverage — the pure
+helpers `_mac_is_well_formed` / `_mac_canonical_id` (config_flow.py) had no direct
+tests for their rejection branches (mixed separators, wrong group counts, uppercase).
+Now pinned in tests/test_mac_helpers.py. These helpers gate unique-ID dedup in
+__init__.py, entity.py and the discovery flow, so grammar changes matter.
