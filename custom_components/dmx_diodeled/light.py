@@ -1,23 +1,23 @@
 """Support for DiodeLED DMX Controller Lights."""
 
-from typing import Any
+from typing import Any, ClassVar
 
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
+    ATTR_EFFECT,
     ATTR_RGB_COLOR,
     ATTR_RGBW_COLOR,
-    ATTR_EFFECT,
     EFFECT_OFF,
     ColorMode,
     LightEntity,
     LightEntityFeature,
 )
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
-from homeassistant.const import STATE_ON
 
 from .const import DOMAIN, LOGGER
 from .entity import configured_zones, device_info, zone_unique_id
@@ -46,7 +46,7 @@ class DiodLEDLight(LightEntity, RestoreEntity):
     # on/off controls so users can resync a light that drifted.
     _attr_assumed_state = True
     _attr_color_mode = ColorMode.RGB
-    _attr_supported_color_modes = {ColorMode.RGB}
+    _attr_supported_color_modes: ClassVar[set[ColorMode]] = {ColorMode.RGB}
     _attr_supported_features = LightEntityFeature.EFFECT
     _attr_icon = "mdi:led-strip-variant"
 

@@ -17,14 +17,14 @@ Usage:
     uv run python test_broadcast_command.py --ip <CONTROLLER_IP> [--pause 3.0]
 """
 
-import asyncio
 import argparse
-import subprocess
-import sys
+import asyncio
+import logging
 import os
 import shutil
+import subprocess
+import sys
 import unittest.mock
-import logging
 
 # Mock Home Assistant modules so they don't break the import. setdefault keeps
 # the shared stubs from tests/conftest.py when a unit test imports this script.
@@ -44,7 +44,7 @@ sys.modules.setdefault(
 
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
-from custom_components.dmx_diodeled.dmx_controller import DiodLEDController  # noqa: E402
+from custom_components.dmx_diodeled.dmx_controller import DiodLEDController
 
 logger = logging.getLogger("broadcast_test")
 
@@ -139,7 +139,7 @@ async def main() -> None:
 
     try:
         await run_test(args.ip, args.port, args.pause)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - top-level CLI boundary; report any failure and exit
         speak("Connection failed.")
         logger.error("Connection failed: %s", e)
         sys.exit(1)

@@ -1,8 +1,8 @@
-import asyncio
 import argparse
-import sys
-import os
+import asyncio
 import logging
+import os
+import sys
 from unittest.mock import MagicMock
 
 # Mock Home Assistant modules so they don't break the import. setdefault keeps
@@ -20,7 +20,7 @@ sys.modules.setdefault("homeassistant.helpers.config_validation", MagicMock())
 # Put custom_components in path to load module independently of Home Assistant
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
-from custom_components.dmx_diodeled.dmx_controller import DiodLEDController  # noqa: E402
+from custom_components.dmx_diodeled.dmx_controller import DiodLEDController
 
 
 async def main() -> None:
@@ -138,7 +138,7 @@ async def main() -> None:
                 args.zone,
             )
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - top-level CLI boundary; report any failure and exit
         cli_logger.error("Connection Failed: %s", e)
 
 
