@@ -9,14 +9,14 @@ Usage:
     uv run python test_idle_timeout.py --ip <CONTROLLER_IP> [--wait 305]
 """
 
-import asyncio
 import argparse
-import subprocess
-import sys
+import asyncio
+import logging
 import os
 import shutil
+import subprocess
+import sys
 import unittest.mock
-import logging
 from collections.abc import Callable
 
 # Mock Home Assistant modules so they don't break the import. setdefault keeps
@@ -37,7 +37,7 @@ sys.modules.setdefault(
 
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
-from custom_components.dmx_diodeled.dmx_controller import DiodLEDController  # noqa: E402
+from custom_components.dmx_diodeled.dmx_controller import DiodLEDController
 
 logger = logging.getLogger("idle_timeout_test")
 
@@ -108,7 +108,7 @@ async def run_idle_test(
         # is normal since this hardware never answers commands on the socket.
         try:
             data = await asyncio.wait_for(reader.read(1), timeout=2.0)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             data = None  # no reply yet; socket is still open
         if data == b"":
             raise ConnectionResetError("Socket reached EOF after idle timeout.")
@@ -117,12 +117,7 @@ async def run_idle_test(
         say("Success. Persistent socket connection stayed alive.")
         return True
 
-    except (
-        asyncio.TimeoutError,
-        ConnectionResetError,
-        BrokenPipeError,
-        OSError,
-    ) as err:
+    except (TimeoutError, ConnectionResetError, BrokenPipeError, OSError) as err:
         if connected:
             logger.error(
                 "FAILED: Persistent connection was dropped or timed out after idle period. Error: %s",
@@ -142,7 +137,7 @@ async def run_idle_test(
             writer.close()
             try:
                 await asyncio.wait_for(writer.wait_closed(), timeout=2.0)
-            except (asyncio.TimeoutError, ConnectionResetError, OSError):
+            except (TimeoutError, ConnectionResetError, OSError):
                 pass
 
 

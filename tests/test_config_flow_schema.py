@@ -77,7 +77,7 @@ async def test_user_form_rejects_whitespace_only_name(real_schema_module: Any) -
 @pytest.mark.asyncio
 async def test_user_form_trims_whitespace(real_schema_module: Any) -> None:
     """Padded values pass validation and come out trimmed (the stored form)."""
-    voluptuous, flow_module = real_schema_module
+    _voluptuous, flow_module = real_schema_module
 
     result = await flow_module.DiodLEDConfigFlow().async_step_user()
     schema = _form_schema(result)

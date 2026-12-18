@@ -1,5 +1,6 @@
 import logging
 from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 
 from custom_components.dmx_diodeled.discovery import DMXDiscoveryProtocol

@@ -1,17 +1,18 @@
 import unittest.mock
-import pytest
 from typing import Any
 
-from custom_components.dmx_diodeled.dmx_controller import DiodLEDController
+import pytest
+
 from custom_components.dmx_diodeled.const import (
     CMD_TYPE_BLUE,
     CMD_TYPE_GREEN,
     CMD_TYPE_POWER,
     CMD_TYPE_RED,
     CMD_TYPE_WHITE,
-    VAL_POWER_ON,
     VAL_POWER_OFF,
+    VAL_POWER_ON,
 )
+from custom_components.dmx_diodeled.dmx_controller import DiodLEDController
 
 
 @pytest.fixture

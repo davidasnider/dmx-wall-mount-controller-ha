@@ -28,7 +28,7 @@ def _make_protocol():
 
 def _send(protocol, mac_address: str) -> None:
     """Send a discovery datagram for the given MAC from 192.168.1.50."""
-    payload = f"192.168.1.50,{mac_address},HF-LPB100\n".encode("utf-8")
+    payload = f"192.168.1.50,{mac_address},HF-LPB100\n".encode()
     addr = ("192.168.1.50", 43210)
     protocol.datagram_received(payload, addr)
 
@@ -56,7 +56,7 @@ async def test_dmx_discovery_oversized_mac_rejected():
     hass, callback, protocol = _make_protocol()
 
     mac = "A" * 65
-    payload = f"192.168.1.50,{mac},HF-LPB100\n".encode("utf-8")
+    payload = f"192.168.1.50,{mac},HF-LPB100\n".encode()
     addr = ("192.168.1.50", 43210)
 
     protocol.datagram_received(payload, addr)
@@ -86,7 +86,7 @@ async def test_dmx_discovery_unique_mac_flood_is_rate_limited():
     is first-seen. The sliding-window rate limit caps task (and therefore
     config-entry flow) creation, which is what actually bounds event-loop work.
     """
-    hass, callback, protocol = _make_protocol()
+    hass, _callback, protocol = _make_protocol()
 
     max_tasks = DMXDiscoveryProtocol._MAX_TASKS_PER_WINDOW
 
@@ -106,7 +106,7 @@ async def test_dmx_discovery_unique_mac_flood_is_rate_limited():
 @pytest.mark.asyncio
 async def test_dmx_discovery_cache_evicts_oldest():
     """At the cap, the oldest dedup entries are evicted; recent ones stay."""
-    hass, callback, protocol = _make_protocol()
+    hass, _callback, protocol = _make_protocol()
 
     cap = DMXDiscoveryProtocol._SEEN_CACHE_CAP
     # Fill the dedup cache to its cap with synthetic entries (oldest first).

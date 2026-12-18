@@ -66,7 +66,8 @@ class DiodLEDSpeed(NumberEntity, RestoreEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Send the new speed to the controller."""
-        speed = int(round(value))
+        # round() on a float without ndigits already returns an int.
+        speed = round(value)
         LOGGER.debug("Setting rainbow speed on zone %s to %s", self._zone, speed)
         try:
             await self._controller.async_send_commands(

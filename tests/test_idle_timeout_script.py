@@ -1,11 +1,11 @@
 import asyncio
+import importlib.util
 import os
 import unittest.mock
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
-import importlib.util
-from typing import Any
 
 # Load the root test_idle_timeout.py module explicitly
 root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
