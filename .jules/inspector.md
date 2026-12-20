@@ -47,3 +47,13 @@ helpers `_mac_is_well_formed` / `_mac_canonical_id` (config_flow.py) had no dire
 tests for their rejection branches (mixed separators, wrong group counts, uppercase).
 Now pinned in tests/test_mac_helpers.py. These helpers gate unique-ID dedup in
 __init__.py, entity.py and the discovery flow, so grammar changes matter.
+
+## 2026-12-19 - Post-connect failure path in async_send_commands
+**Learning:** The one remaining gap after the earlier coverage sweeps was the
+error branch in dmx_controller.async_send_commands where open_connection SUCCEEDS
+but drain()/write fails: writer cleanup, no _last_send_time update on failure, and
+cleanup errors must not mask the original error. Covered in
+tests/test_send_failure_cleanup.py. Mocking note: unittest.mock.patch turns the
+async open_connection into an AsyncMock, so `mock.return_value = (reader, writer)`
+works with the real asyncio.wait_for. The repo is now essentially exhaustively
+covered — future runs should expect no_change unless new source lands.
