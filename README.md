@@ -72,7 +72,7 @@ The DI-DMX-WIFI-WMUS-3Z-WH has three zones. By default only zone 1 gets entities
 **Supported Entity Features:**
 - **Power:** On/Off control. Every turn-on (including a color, brightness or effect change) sends the power-on command first: the hardware ignores color and brightness commands while it is off, and a repeated power-on is harmless (both verified on hardware).
 - **Brightness:** 0-255 scaling (automatically mapped to the hardware's 8 native steps).
-- **Color:** Full RGB and RGBW color wheel support (White channel intensities are intelligently mixed into the RGB spectrum since the hardware's dedicated white channel is non-functional).
+- **Color:** Full RGB color wheel support (the light exposes the RGB color mode only, since the hardware's dedicated white channel is non-functional; White intensities are mixed into the RGB spectrum rather than sent as a separate channel).
 - **Effects:** Built-in "Rainbow" animation effect selectable from the dashboard; effects can be cleared by selecting "Off" (which stops the effect by powering off, since no "rainbow off" command exists on the hardware).
 - **Rainbow Speed:** A slider (1 = slowest, 10 = fastest) sets the playback speed of the Rainbow effect. Like the light, it shows the last value sent and is restored after a restart.
 - **Device:** All entities are grouped under one device showing the manufacturer, model, the MAC address (for discovered controllers) and a **Visit** link to the controller's built-in web settings page.
