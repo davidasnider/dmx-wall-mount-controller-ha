@@ -14,3 +14,6 @@
 
 ## 2026-12-15 - Added module docstring to config_flow.py
 **Learning:** Every module in custom_components/dmx_diodeled now has a module docstring (config_flow.py was the last one). Future scribe runs should look beyond missing docstrings — README claims were re-verified in prior runs, so consider docstring-vs-body mismatches or undocumented public helpers instead.
+
+## 2026-12-21 - Fixed README RGBW color-wheel claim
+**Learning:** The light entity declares only `ColorMode.RGB` (`_attr_supported_color_modes = {ColorMode.RGB}` in light.py), so HA never offers an RGBW color wheel and drops `rgbw_color` requests; the ATTR_RGBW_COLOR mixing branch is defensive/unreachable from HA. README now says "Full RGB color wheel support" with the white-mixing explanation kept. All other README claims and every module docstring re-verified consistent this run (strings.json == translations/en.json, manifest version 0.5.0). Remaining minor gap if a future run wants it: `DMXDiscoveryProtocol.__init__` in discovery.py has no docstring (every other class __init__ does).
