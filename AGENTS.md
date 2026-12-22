@@ -16,8 +16,9 @@ or unused:
   - This gate exists so a human approves the PR before auto-merge runs. If you
     are working on a PR without that label, a failing `gatekeeper-check` is the
     **expected state** — do not "fix" it.
-  - The `automerge` and `release` jobs depend on the gate passing; never reorder,
-    remove, or decouple them.
+  - The `automerge` job needs `gatekeeper-check` to pass. The `release` job has
+    no `needs`: it runs after a PR is merged, or from a manual
+    `workflow_dispatch`. Never reorder, remove, or decouple these jobs.
 - Merge gates in general: the `ready-to-merge` label, branch protection rules,
   required status checks, and related workflow triggers. Never remove, rename,
   or reconfigure them.
