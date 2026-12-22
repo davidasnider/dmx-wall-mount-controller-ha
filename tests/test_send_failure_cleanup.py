@@ -7,6 +7,7 @@ the throttle timestamp must NOT advance (a failed send is not a successful one),
 and the original error must reach the caller even if cleanup itself fails.
 """
 
+import time
 import unittest.mock
 from typing import Any
 
@@ -66,13 +67,16 @@ async def test_drain_failure_does_not_advance_throttle_timestamp(
     writer = _make_writer(OSError("drain failed"))
     mock_open_connection.return_value = (unittest.mock.AsyncMock(), writer)
 
-    # Sentinel value: if the failure path advanced it, this assert fails.
-    controller._last_send_time = 12345.0
+    # Sentinel value: if the failure path advanced it, this assert fails. It must
+    # be in the past: time.monotonic() is the uptime on Linux, so a fixed value
+    # makes the throttle sleep for hours on a freshly booted CI runner.
+    sentinel = time.monotonic() - 3600.0
+    controller._last_send_time = sentinel
 
     with pytest.raises(OSError):
         await controller.async_send_command(CMD_TYPE_POWER, VAL_POWER_ON)
 
-    assert controller._last_send_time == 12345.0
+    assert controller._last_send_time == sentinel
 
 
 @pytest.mark.asyncio
