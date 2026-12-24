@@ -1,11 +1,16 @@
 name: CI
 
+# Auto-merge doesn't trigger a run on `main`, so the same checks also run there once a day.
+
 on:
   push:
     branches: [ "main" ]
   pull_request:
     types: [opened, synchronize, reopened]
     branches: [ "main" ]
+  schedule:
+    - cron: "43 10 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,6 +18,7 @@ permissions:
 jobs:
   pre-commit:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
     - uses: actions/checkout@v7
 
@@ -33,3 +39,46 @@ jobs:
       uses: pre-commit/action@v3.0.1
       with:
         extra_args: --all-files
+
+  # Keeps one open issue while the daily or manual run on main is failing.
+  report:
+    needs: [pre-commit]
+    if: >-
+      always() &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+    - name: Open, update or close the failure issue
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        OWNER: ${{ github.repository_owner }}
+        PRE_COMMIT: ${{ needs.pre-commit.result }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        title="Daily CI run is failing on main"
+        details="Commit: $GITHUB_SHA
+        pre-commit: $PRE_COMMIT
+        Run: $RUN_URL"
+        echo "$details" >> "$GITHUB_STEP_SUMMARY"
+
+        issue=$(TITLE="$title" gh issue list --state open --limit 200 --json number,title,author \
+          --jq '[.[] | select(.title == env.TITLE and .author.is_bot)][0].number // empty')
+
+        # A job that hits its time limit can end as "cancelled", so anything but "success" counts as a failure.
+        if [[ "$PRE_COMMIT" == "success" ]]; then
+          # Only a pass on the newest commit clears the issue, so re-running an old green run can't.
+          head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          if [[ -n "$issue" && "$head" == "$GITHUB_SHA" ]]; then
+            gh issue close "$issue" --comment "Passing again. $details"
+          fi
+        elif [[ -n "$issue" ]]; then
+          gh issue comment "$issue" --body "Still failing. $details"
+        else
+          gh issue create --title "$title" --body "$details" --assignee "$OWNER"
+        fi
