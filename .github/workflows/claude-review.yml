@@ -8,8 +8,15 @@ on:
   issue_comment:
     types: [created]
 
+# Only a new review request cancels a running review. Other comments, including the review's own summary, get their
+# own group. Keep this condition in step with the job's `if` below.
 concurrency:
-  group: claude-review-${{ github.event.issue.number }}
+  group: >-
+    claude-review-${{ github.event.issue.pull_request &&
+    contains(github.event.comment.body, '@claude review') &&
+    (github.event.comment.user.login == github.repository_owner ||
+    github.event.comment.user.login == 'sniderbot') &&
+    github.event.issue.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:

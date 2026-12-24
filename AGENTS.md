@@ -10,15 +10,17 @@ to "fix" CI, unblock a merge, simplify the repo, or because they appear broken
 or unused:
 
 - `.github/workflows/gatekeeper.yml` (the PR Gatekeeper):
-  - The `gatekeeper-check` job MUST fail (`exit 1`) when the PR is missing
-    the `ready-to-merge` label. Never change that `exit 1` to `exit 0`, never
-    remove or restructure the check, and never add logic that bypasses it.
-  - This gate exists so a human approves the PR before auto-merge runs. If you
-    are working on a PR without that label, a failing `gatekeeper-check` is the
-    **expected state** — do not "fix" it.
-  - The `automerge` job needs `gatekeeper-check` to pass. The `release` job has
-    no `needs`: it runs after a PR is merged, or from a manual
-    `workflow_dispatch`. Never reorder, remove, or decouple these jobs.
+  - A human approves a PR by adding the `ready-to-merge` label. Never add that
+    label yourself, and never merge a PR or turn on auto-merge another way.
+  - The `automerge` job runs only when that label is added. It turns on
+    auto-merge, and GitHub merges once the required `pre-commit` check passes.
+    Never widen its condition.
+  - Removing the label does not turn auto-merge off again. To stop a merge,
+    disable auto-merge on the PR.
+  - The `release` job runs after a PR is merged, or from a manual
+    `workflow_dispatch`. Never remove it or change its triggers.
+- The `pre-commit` job in `.github/workflows/ci.yml` is the required check on
+  `main`. Never rename it, skip it, or make it pass when a hook fails.
 - Merge gates in general: the `ready-to-merge` label, branch protection rules,
   required status checks, and related workflow triggers. Never remove, rename,
   or reconfigure them.

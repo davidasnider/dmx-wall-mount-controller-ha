@@ -1,8 +1,11 @@
 name: PR Gatekeeper
 
+# Adding the `ready-to-merge` label turns on auto-merge. GitHub then merges once the checks required on `main` pass.
+# Don't make these jobs required checks: they don't run until the label is added or the pull request is closed.
+
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled, closed]
+    types: [labeled, closed]
     branches: [ "main" ]
   workflow_dispatch:
 
@@ -11,26 +14,9 @@ permissions:
   pull-requests: write
 
 jobs:
-  gatekeeper-check:
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
-    steps:
-      - name: Check for approval label
-        run: |
-          if [[ "${{ contains(github.event.pull_request.labels.*.name, 'ready-to-merge') }}" == "true" ]]; then
-            echo "Label found! The gates are open."
-            exit 0
-          else
-            echo "Waiting for 'ready-to-merge' label."
-            echo "Review the comments from Copilot/antigravity, then add the label to proceed."
-            # AI AGENTS: DO NOT CHANGE THIS TO exit 0. This job is intended to fail and block the PR until a human adds the 'ready-to-merge' label.
-            exit 1
-          fi
-
   automerge:
-    needs: [gatekeeper-check]
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge'
     steps:
       - name: Enable auto-merge for PR
         run: gh pr merge --auto --squash "$PR_URL"
