@@ -5,12 +5,17 @@ from typing import Any
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import DOMAIN, LOGGER, SPEED_MAX, SPEED_MIN
-from .entity import configured_zones, device_info, zone_unique_id
+from .const import CMD_TYPE_SPEED, DOMAIN, LOGGER, SPEED_MAX, SPEED_MIN
+from .entity import (
+    async_run_to_completion,
+    async_send,
+    configured_zones,
+    device_info,
+    zone_unique_id,
+)
 
 
 async def async_setup_entry(
@@ -69,14 +74,14 @@ class DiodLEDSpeed(NumberEntity, RestoreEntity):
         # round() on a float without ndigits already returns an int.
         speed = round(value)
         LOGGER.debug("Setting rainbow speed on zone %s to %s", self._zone, speed)
-        try:
-            await self._controller.async_send_commands(
-                [self._controller.get_speed_command(speed, zone=self._zone)]
-            )
-        except OSError as err:
-            raise HomeAssistantError(
-                f"Failed to send command to DMX controller at "
-                f"{self._controller.ip}:{self._controller.port}: {err}"
-            ) from err
-        self._attr_native_value = speed
-        self.async_write_ha_state()
+        await async_run_to_completion(self._async_send_speed(speed))
+
+    async def _async_send_speed(self, speed: int) -> None:
+        """Send the speed and store it, unless a newer value replaced it."""
+        superseded = await async_send(
+            self._controller,
+            [self._controller.get_speed_command(speed, zone=self._zone)],
+        )
+        if tuple(CMD_TYPE_SPEED) not in superseded:
+            self._attr_native_value = speed
+            self.async_write_ha_state()

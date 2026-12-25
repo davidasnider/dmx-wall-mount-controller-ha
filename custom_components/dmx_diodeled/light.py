@@ -15,12 +15,33 @@ from homeassistant.components.light import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import DOMAIN, LOGGER
-from .entity import configured_zones, device_info, zone_unique_id
+from .const import (
+    CMD_TYPE_BRIGHTNESS,
+    CMD_TYPE_POWER,
+    CMD_TYPE_RAINBOW,
+    CMD_TYPE_RED,
+    DOMAIN,
+    LOGGER,
+)
+from .entity import (
+    async_run_to_completion,
+    async_send,
+    configured_zones,
+    device_info,
+    zone_unique_id,
+)
+
+# The command type that carries each state attribute to the hardware. Red stands
+# for the whole color: the three channels are always queued together.
+_COMMAND_FOR_ATTRIBUTE: dict[str, tuple[int, ...]] = {
+    "_attr_is_on": tuple(CMD_TYPE_POWER),
+    "_attr_brightness": tuple(CMD_TYPE_BRIGHTNESS),
+    "_attr_rgb_color": tuple(CMD_TYPE_RED),
+    "_attr_effect": tuple(CMD_TYPE_RAINBOW),
+}
 
 
 async def async_setup_entry(
@@ -67,6 +88,12 @@ class DiodLEDLight(LightEntity, RestoreEntity):
         self._attr_effect = None
         self._attr_effect_list = [EFFECT_OFF, "Rainbow"]
 
+        # What the calls still being sent will lead to. Only valid while
+        # _active_calls is not zero; otherwise the attributes above are current.
+        self._active_calls = 0
+        self._requested_on = False
+        self._requested_effect: str | None = None
+
     async def async_added_to_hass(self) -> None:
         """Restore the last known state, since the hardware cannot report it."""
         await super().async_added_to_hass()
@@ -90,17 +117,42 @@ class DiodLEDLight(LightEntity, RestoreEntity):
         if effect in self._attr_effect_list and effect != EFFECT_OFF:
             self._attr_effect = effect
 
-    async def _async_send_commands(self, commands: list) -> None:
-        """Send commands, re-raising network failures as HomeAssistantError."""
+    async def _async_send_state(
+        self,
+        commands: list,
+        changes: dict[str, Any],
+    ) -> None:
+        """Send commands, then store the state changes that took effect.
+
+        ``changes`` maps an attribute to its new value. Only attributes this
+        call changed are listed, so overlapping calls cannot overwrite each
+        other's results. A failed send raises and stores nothing.
+        """
+        if not self._active_calls:
+            self._requested_on = self._attr_is_on
+            self._requested_effect = self._attr_effect
+        self._requested_on = changes.get("_attr_is_on", self._requested_on)
+        self._requested_effect = changes.get("_attr_effect", self._requested_effect)
+
+        self._active_calls += 1
+        await async_run_to_completion(self._async_finish_call(commands, changes))
+
+    async def _async_finish_call(self, commands: list, changes: dict[str, Any]) -> None:
+        """Wait for the commands, then store what took effect."""
         try:
-            await self._controller.async_send_commands(commands)
-        except OSError as err:
-            # asyncio.TimeoutError and ConnectionRefusedError are OSError
-            # subclasses on the supported Python versions.
-            raise HomeAssistantError(
-                f"Failed to send command to DMX controller at "
-                f"{self._controller.ip}:{self._controller.port}: {err}"
-            ) from err
+            superseded = (
+                await async_send(self._controller, commands)
+                if commands
+                else frozenset()
+            )
+        finally:
+            self._active_calls -= 1
+
+        for attribute, value in changes.items():
+            if _COMMAND_FOR_ATTRIBUTE[attribute] in superseded:
+                continue
+            setattr(self, attribute, value)
+        self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the light on.
@@ -111,14 +163,17 @@ class DiodLEDLight(LightEntity, RestoreEntity):
         light that is on, clearing an active effect does power it off, since
         no "rainbow off" command exists on the hardware.
         """
-        # Note: All updates are optimistic. The new state is built in local
-        # variables and only applied once the commands were sent, so a failed
-        # send does not leave HA showing a state the hardware never reached.
+        # Note: All updates are optimistic. The changes are collected here and
+        # only stored once the commands were sent, so a failed send does not
+        # leave HA showing a state the hardware never reached.
+        changes: dict[str, Any] = {}
 
-        # Capture the pre-call power state: branches that reason about the
-        # hardware (e.g. clearing an effect) need to know whether the light
-        # was on before this call.
-        was_on = self._attr_is_on
+        # Branches that reason about the hardware (e.g. clearing an effect)
+        # need the state before this call, including calls still being sent.
+        if self._active_calls:
+            was_on, active_effect = self._requested_on, self._requested_effect
+        else:
+            was_on, active_effect = self._attr_is_on, self._attr_effect
         # Power-on is sent on every turn_on, even when the light is believed to
         # be on: the controller cannot report its state, so HA's view can be
         # stale (e.g. after a restore or a press on the wall panel). Verified on
@@ -126,10 +181,6 @@ class DiodLEDLight(LightEntity, RestoreEntity):
         # off (not stored for later), and a repeated power-on leaves the current
         # output unchanged.
         send_power = True
-        is_on = True
-        brightness = self._attr_brightness
-        rgb_color = self._attr_rgb_color
-        effect = self._attr_effect
 
         LOGGER.debug("Turn On call received for %s", self._attr_name)
 
@@ -137,6 +188,7 @@ class DiodLEDLight(LightEntity, RestoreEntity):
 
         if ATTR_BRIGHTNESS in kwargs:
             brightness = kwargs[ATTR_BRIGHTNESS]
+            changes["_attr_brightness"] = brightness
             LOGGER.debug("Setting brightness on %s to %s", self._attr_name, brightness)
             commands.append(
                 self._controller.get_brightness_command(brightness, zone=self._zone)
@@ -161,7 +213,7 @@ class DiodLEDLight(LightEntity, RestoreEntity):
             # Storing clamped values so HA state reflects reality.
             r, g, b = kwargs[ATTR_RGB_COLOR]
             r, g, b = (min(r, 254), min(g, 254), min(b, 254))
-            rgb_color = (r, g, b)
+            changes["_attr_rgb_color"] = (r, g, b)
 
             LOGGER.debug(
                 "Setting RGB on %s to R:%s G:%s B:%s", self._attr_name, r, g, b
@@ -172,28 +224,26 @@ class DiodLEDLight(LightEntity, RestoreEntity):
             commands.extend(self._controller.get_rgb_commands(r, g, b, zone=self._zone))
 
         if ATTR_EFFECT in kwargs:
-            had_effect = effect not in (None, EFFECT_OFF)
+            had_effect = active_effect not in (None, EFFECT_OFF)
             effect = kwargs[ATTR_EFFECT]
             if effect == "Rainbow":
                 LOGGER.debug("Setting Effect on %s to %s", self._attr_name, effect)
                 cmd = self._controller.get_rainbow_command(True, zone=self._zone)
                 if cmd:
                     commands.append(cmd)
+                changes["_attr_effect"] = effect
             elif effect == EFFECT_OFF:
                 # No "rainbow off" command exists (get_rainbow_command(False) -> None);
                 # mirror async_set_rainbow(False): stop the effect by powering off.
                 if had_effect and was_on:
-                    is_on = False
+                    changes["_attr_is_on"] = False
                     commands.append(
                         self._controller.get_power_command(False, zone=self._zone)
                     )
-                elif not was_on:
-                    # Light is already off (possibly with a stale effect state,
-                    # since async_turn_off does not clear _attr_effect): send
-                    # nothing and do not power it on. Keep HA's state consistent
-                    # with the hardware instead of reporting the light as on.
-                    is_on = False
-                effect = None
+                # Otherwise there is nothing to stop. A light that is already off
+                # (possibly with a stale effect state, since async_turn_off does
+                # not clear _attr_effect) must not be powered on here.
+                changes["_attr_effect"] = None
                 send_power = False
                 LOGGER.debug("Clearing effect on %s", self._attr_name)
 
@@ -202,21 +252,14 @@ class DiodLEDLight(LightEntity, RestoreEntity):
             commands.insert(
                 0, self._controller.get_power_command(True, zone=self._zone)
             )
+            changes["_attr_is_on"] = True
 
-        if commands:
-            await self._async_send_commands(commands)
-
-        self._attr_is_on = is_on
-        self._attr_brightness = brightness
-        self._attr_rgb_color = rgb_color
-        self._attr_effect = effect
-        self.async_write_ha_state()
+        await self._async_send_state(commands, changes)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the light off."""
         LOGGER.debug("Turn Off call received for %s", self._attr_name)
-        await self._async_send_commands(
-            [self._controller.get_power_command(False, zone=self._zone)]
+        await self._async_send_state(
+            [self._controller.get_power_command(False, zone=self._zone)],
+            {"_attr_is_on": False},
         )
-        self._attr_is_on = False
-        self.async_write_ha_state()

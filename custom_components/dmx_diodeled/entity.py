@@ -1,7 +1,12 @@
 """Shared helpers for DiodeLED DMX Controller entities."""
 
+import asyncio
+from collections.abc import Coroutine
+from typing import Any
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_NAME
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import (
     CONNECTION_NETWORK_MAC,
     DeviceInfo,
@@ -49,3 +54,35 @@ def device_info(entry: ConfigEntry) -> DeviceInfo:
     if entry.unique_id and _mac_is_well_formed(entry.unique_id.lower()):
         info["connections"] = {(CONNECTION_NETWORK_MAC, format_mac(entry.unique_id))}
     return info
+
+
+async def async_send(controller: Any, commands: list) -> frozenset[tuple[int, ...]]:
+    """Send commands, re-raising network failures as HomeAssistantError.
+
+    Returns the command types that a newer call replaced.
+    """
+    try:
+        return await controller.async_send_commands(commands)
+    except OSError as err:
+        # asyncio.TimeoutError and ConnectionRefusedError are OSError
+        # subclasses on the supported Python versions.
+        raise HomeAssistantError(
+            f"Failed to send command to DMX controller at "
+            f"{controller.ip}:{controller.port}: {err}"
+        ) from err
+
+
+async def async_run_to_completion(coro: Coroutine[Any, Any, None]) -> None:
+    """Await a coroutine that must finish even if the caller is cancelled.
+
+    Queued commands are still sent after, for example, a script restart cancels
+    the service call, so the state update that belongs to them must also run.
+    """
+    task = asyncio.ensure_future(coro)
+    try:
+        await asyncio.wait([task])
+    except asyncio.CancelledError:
+        # Nobody is left to receive a failure; the controller logs it.
+        task.add_done_callback(lambda done: done.cancelled() or done.exception())
+        raise
+    task.result()
