@@ -17,3 +17,6 @@
 
 ## 2026-12-21 - Fixed README RGBW color-wheel claim
 **Learning:** The light entity declares only `ColorMode.RGB` (`_attr_supported_color_modes = {ColorMode.RGB}` in light.py), so HA never offers an RGBW color wheel and drops `rgbw_color` requests; the ATTR_RGBW_COLOR mixing branch is defensive/unreachable from HA. README now says "Full RGB color wheel support" with the white-mixing explanation kept. All other README claims and every module docstring re-verified consistent this run (strings.json == translations/en.json, manifest version 0.5.0). Remaining minor gap if a future run wants it: `DMXDiscoveryProtocol.__init__` in discovery.py has no docstring (every other class __init__ does).
+
+## 2026-12-25 - Added docstring to DMXDiscoveryProtocol.__init__
+**Learning:** Closed the gap noted on 2026-12-21: discovery.py's `__init__` now has a docstring. Note the 2026-12-21 claim "every other class __init__ does" was slightly off — the private `_Request` and `_QueuedCommand` classes in dmx_controller.py also lack __init__ docstrings, but they rely on their class docstrings, so that pattern is fine. Every public class __init__ now has one; future runs should look at README claims vs code (e.g., the "documented up to version 0.4.61" footer note vs manifest 0.5.0) or docstring-vs-body mismatches instead.
