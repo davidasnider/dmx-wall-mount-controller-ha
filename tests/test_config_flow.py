@@ -462,3 +462,52 @@ async def test_options_require_a_zone() -> None:
     result = await _options_flow({"zones": [1]}).async_step_init({"zones": []})
 
     assert result["errors"] == {"base": "no_zones"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mac", ["not-a-mac", "AABBCCDDEEFF"])
+async def test_discovery_does_not_offer_the_same_host_twice(
+    flow: DiodLEDConfigFlow, mac: str
+) -> None:
+    """Broadcasts repeat, and a flow without a MAC has no unique ID to match."""
+    other = DiodLEDConfigFlow()
+    await other.async_step_integration_discovery({"host": "192.0.2.50", "mac": mac})
+    flow.other_flows = [other]
+
+    result = await flow.async_step_integration_discovery(
+        {"host": "192.0.2.50", "mac": mac}
+    )
+    assert result == {"type": "abort", "reason": "already_in_progress"}
+
+    result = await flow.async_step_integration_discovery(
+        {"host": "192.0.2.51", "mac": mac}
+    )
+    assert result["step_id"] == "discovery_confirm"
+
+
+@pytest.mark.asyncio
+async def test_dhcp_offers_new_controller(flow: DiodLEDConfigFlow) -> None:
+    result = await flow.async_step_dhcp(
+        types.SimpleNamespace(
+            ip="192.0.2.50", hostname="hf-lpb100", macaddress="aabbccddeeff"
+        )
+    )
+
+    assert result["step_id"] == "discovery_confirm"
+    # The same unique ID as a UDP discovery, so both find the same entry.
+    assert flow.unique_id == "aa:bb:cc:dd:ee:ff"
+
+
+@pytest.mark.asyncio
+async def test_dhcp_updates_host_of_known_controller(flow: DiodLEDConfigFlow) -> None:
+    entry = _entry({"host": "192.0.2.50"}, unique_id="aa:bb:cc:dd:ee:ff")
+    flow.current_entries = [entry]
+
+    with pytest.raises(AbortFlow, match="already_configured"):
+        await flow.async_step_dhcp(
+            types.SimpleNamespace(
+                ip="192.0.2.77", hostname="hf-lpb100", macaddress="aabbccddeeff"
+            )
+        )
+
+    assert entry.data["host"] == "192.0.2.77"

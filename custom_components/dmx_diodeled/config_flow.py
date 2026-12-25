@@ -7,6 +7,7 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_MAC, CONF_NAME, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 
 from .const import (
     CONF_ZONES,
@@ -194,10 +195,28 @@ class DiodLEDConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_integration_discovery(
         self, discovery_info: dict[str, Any]
     ) -> config_entries.ConfigFlowResult:
-        """Handle integration discovery."""
-        host = discovery_info[CONF_HOST]
-        mac = discovery_info.get(CONF_MAC)
+        """Handle a controller found by its UDP broadcast."""
+        return await self._async_step_discovered(
+            discovery_info[CONF_HOST], discovery_info.get(CONF_MAC)
+        )
 
+    async def async_step_dhcp(
+        self, discovery_info: DhcpServiceInfo
+    ) -> config_entries.ConfigFlowResult:
+        """Handle a controller found by Home Assistant's DHCP discovery.
+
+        This works before the integration is loaded, so it can find the first
+        controller. The manifest also registers for known devices, which updates
+        the host of an existing entry when the controller gets a new address.
+        """
+        return await self._async_step_discovered(
+            discovery_info.ip, discovery_info.macaddress
+        )
+
+    async def _async_step_discovered(
+        self, host: str, mac: str | None
+    ) -> config_entries.ConfigFlowResult:
+        """Update a known controller, or offer to add a new one."""
         if mac:
             # Normalize (strip/lowercase) so broadcasts with different casing
             # or whitespace still dedupe to the same unique_id; separator layout
@@ -226,7 +245,16 @@ class DiodLEDConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # check above cannot match it; do not offer the controller again.
         self._async_abort_entries_match({CONF_HOST: host})
 
-        self.context["title_placeholders"] = {"host": host}
+        # Broadcasts repeat. Core ignores a second flow for the same unique ID, but
+        # a controller without a valid MAC has none, so also compare the host.
+        placeholders = {"host": host}
+        if self._async_in_progress(
+            include_uninitialized=True,
+            match_context={"title_placeholders": placeholders},
+        ):
+            return self.async_abort(reason="already_in_progress")
+
+        self.context["title_placeholders"] = placeholders
 
         return await self.async_step_discovery_confirm()
 

@@ -20,6 +20,11 @@ class DMXDiscoveryProtocol(asyncio.DatagramProtocol):
     _MAX_TASKS_PER_WINDOW = 10
     _RATE_LIMIT_WINDOW_SECONDS = 30.0
 
+    # A repeated broadcast is ignored for this long. It must expire: the same
+    # controller has to be handled again after its address changed and changed
+    # back, or after its entry was deleted.
+    _SEEN_TTL_SECONDS = 60.0
+
     # SECURITY: Upper bound on the dedup cache to prevent unbounded memory
     # growth from randomized MACs. The oldest entries are evicted first so
     # recently seen devices stay deduplicated across the cap boundary.
@@ -29,8 +34,9 @@ class DMXDiscoveryProtocol(asyncio.DatagramProtocol):
         self.hass = hass
         self.callback = callback
         self.transport = None
-        # LRU dedup cache: oldest entries are evicted when the cap is reached.
-        self._seen_devices: OrderedDict[tuple[str, str], None] = OrderedDict()
+        # Maps (MAC, IP) to the monotonic time it was last handled, oldest first.
+        # The oldest entries are evicted when the cap is reached.
+        self._seen_devices: OrderedDict[tuple[str, str], float] = OrderedDict()
         # Monotonic timestamps of discovery tasks created within the window.
         self._task_times: deque[float] = deque()
         # Ensures rate-limit drops are logged once per burst, not per packet.
@@ -93,7 +99,12 @@ class DMXDiscoveryProtocol(asyncio.DatagramProtocol):
                 # SECURITY: Deduplicate discovery tasks to prevent event loop starvation
                 # from UDP floods. Cap cache size (LRU eviction) to prevent memory leaks.
                 device_key = (mac_address, ip_address)
-                if device_key in self._seen_devices:
+                now = time.monotonic()
+                last_handled = self._seen_devices.get(device_key)
+                if (
+                    last_handled is not None
+                    and now - last_handled < self._SEEN_TTL_SECONDS
+                ):
                     return
 
                 # SECURITY: Rate limit discovery task creation so a rotating-unique-MAC
@@ -115,11 +126,14 @@ class DMXDiscoveryProtocol(asyncio.DatagramProtocol):
                 # SECURITY: Evict the oldest entries when the bounded cap is reached
                 # instead of clearing everything, so recently seen devices remain
                 # deduplicated across the cap boundary.
+                self._seen_devices.pop(device_key, None)
                 while len(self._seen_devices) >= self._SEEN_CACHE_CAP:
                     self._seen_devices.popitem(last=False)
-                self._seen_devices[device_key] = None
+                self._seen_devices[device_key] = now
 
-                if ip_address != parts[0]:
+                # Log a controller once, not every time its dedup entry expires.
+                first_seen = last_handled is None
+                if first_seen and ip_address != parts[0]:
                     # SECURITY: Sanitize claimed IP to prevent Log Injection
                     sanitized_claimed_ip = ascii(parts[0])[1:-1]
                     _LOGGER.warning(
@@ -129,7 +143,8 @@ class DMXDiscoveryProtocol(asyncio.DatagramProtocol):
                     )
                 # SECURITY: Sanitize MAC address to prevent Log Injection
                 sanitized_mac = ascii(mac_address)[1:-1]
-                _LOGGER.info(
+                _LOGGER.log(
+                    logging.INFO if first_seen else logging.DEBUG,
                     "Discovered DMX Controller at %s (MAC: %s)",
                     ip_address,
                     sanitized_mac,
