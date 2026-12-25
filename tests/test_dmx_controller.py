@@ -181,3 +181,48 @@ async def test_check_connection_refused_raises_oserror() -> None:
 async def test_check_connection_null_byte_host_raises_oserror() -> None:
     with pytest.raises(OSError, match="Invalid IP address"):
         await DiodLEDController("127.0.0.1\x00", 8899).async_check_connection()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (
+            ConnectionRefusedError(111, "Connect call failed ('127.0.0.1', 36405)"),
+            "ConnectionRefusedError(111, \"Connect call failed ('127.0.0.1', 36405)\")",
+        ),
+        # An empty message must still show the exception type.
+        (TimeoutError(), "TimeoutError()"),
+        (
+            OSError("bad\r\nFAKE\x00\x1b\u2028\xe9"),
+            r"OSError('bad\r\nFAKE\x00\x1b\u2028\xe9')",
+        ),
+    ],
+)
+async def test_send_error_is_logged_complete_and_escaped(
+    caplog_debug: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    error: OSError,
+    expected: str,
+) -> None:
+    """The logged error must keep every character, with unsafe ones escaped."""
+
+    async def fail(*args: Any, **kwargs: Any) -> NoReturn:
+        raise error
+
+    monkeypatch.setattr(asyncio, "open_connection", fail)
+    ctrl = DiodLEDController("192.0.2.1", 6454)
+    with pytest.raises(type(error)):
+        await ctrl.async_send_command(CMD_TYPE_POWER, VAL_POWER_ON)
+
+    messages = [
+        record.getMessage()
+        for record in caplog_debug.records
+        if record.levelno == logging.ERROR
+    ]
+    assert messages == [
+        (
+            "Failed to communicate with DMX controller at 192.0.2.1:6454. "
+            f"Error: {expected}"
+        )
+    ]
