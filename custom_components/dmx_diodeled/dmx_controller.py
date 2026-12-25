@@ -335,13 +335,15 @@ class DiodLEDController:
                     except (TimeoutError, ConnectionRefusedError, OSError):
                         pass
                 # SECURITY: Escape the error text as well; OSError/gaierror/UnicodeError
-                # messages can echo attacker-influenced host text. ascii() leaves
-                # ordinary error strings unchanged.
+                # messages can echo attacker-influenced host text. ascii() of an
+                # exception is its repr, e.g. TimeoutError(), with control and
+                # non-ASCII characters in the message escaped. That repr has no
+                # surrounding quotes, so it must not be sliced like a string's.
                 LOGGER.error(
                     "Failed to communicate with DMX controller at %s:%s. Error: %s",
                     sanitized_ip,
                     self.port,
-                    ascii(err)[1:-1],
+                    ascii(err),
                 )
                 # ValueError can happen if self.ip contains a null byte. Re-raise as OSError
                 # so that upper layers (like LightEntity) handle it gracefully.
