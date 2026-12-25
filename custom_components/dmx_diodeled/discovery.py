@@ -31,6 +31,7 @@ class DMXDiscoveryProtocol(asyncio.DatagramProtocol):
     _SEEN_CACHE_CAP = 1000
 
     def __init__(self, hass: HomeAssistant, callback):
+        """Initialize the discovery protocol and its dedup state."""
         self.hass = hass
         self.callback = callback
         self.transport = None
