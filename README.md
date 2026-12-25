@@ -200,7 +200,11 @@ If the integration doesn't seem to be working, here are the steps to isolate the
 ### 1. Close the Mobile App
 The hardware controller only supports **one active TCP connection at a time**. If you have the official TouchDial mobile app open on your phone, Home Assistant will be blocked from sending commands. Force-close the app and try again.
 
-Additionally, the hardware requires commands to be sent individually (chunk size of 1) with a 0.1s delay between payloads. The integration handles this throttling and chunking automatically (configured via `THROTTLE_DELAY` and `CMD_CHUNK_SIZE` in `const.py`), utilizing an `asyncio.Lock()` to prevent overlapping socket connections when multiple commands are triggered simultaneously.
+Additionally, the hardware requires commands to be sent individually (one TCP connection for each command) with a 0.1s delay between payloads (`THROTTLE_DELAY` in `const.py`). The integration does this automatically with a command queue:
+
+- When commands arrive faster than the controller accepts them (for example, while you drag a color or brightness slider), a newer value replaces an older value that is not sent yet.
+- Turning a zone off goes before all other queued commands, and cancels the zone's queued commands. A color, brightness or speed that was not sent yet is sent with the zone's next power-on.
+- Zones take turns, so many changes in one zone do not block the other zones.
 
 ### 2. Verify Basic Connectivity with the CLI
 Use the included `test_controller_cli.py` script to bypass Home Assistant entirely and test the direct network connection from your computer:

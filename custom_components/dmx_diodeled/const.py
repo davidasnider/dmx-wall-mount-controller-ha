@@ -52,7 +52,3 @@ SPEED_MAX: int = 0x0A
 THROTTLE_DELAY: float = (
     0.1  # Hardware handles burst commands, but we delay between socket calls
 )
-
-# Maximum number of commands to batch in a single network payload
-# Set to 1 because hardware requires one TCP connection per 12-byte command
-CMD_CHUNK_SIZE: int = 1

@@ -94,7 +94,7 @@ def test_rgb_commands_omit_white(controller: DiodLEDController) -> None:
 async def test_async_send_commands_chunking(
     mock_sleep: Any, mock_open_connection: Any, controller: DiodLEDController
 ) -> None:
-    """Test that commands are chunked correctly at CMD_CHUNK_SIZE boundaries."""
+    """Test that each command of a call gets its own connection."""
     # Create 20 mock commands. With the current chunk size of 1,
     # we should see 20 connection opens and 20 writes.
 
