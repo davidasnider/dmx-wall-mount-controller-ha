@@ -6,6 +6,10 @@
   "dependencies": [],
   "codeowners": ["@davidasnider"],
   "config_flow": true,
+  "dhcp": [
+    {"registered_devices": true},
+    {"hostname": "hf-lpb100"}
+  ],
   "iot_class": "assumed_state",
   "version": "0.6.0"
 }

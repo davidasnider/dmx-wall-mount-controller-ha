@@ -51,6 +51,8 @@ class ConfigFlow:
         # Entries Home Assistant already has; tests fill this in. Each entry
         # needs ``data`` (dict) and ``unique_id`` attributes.
         self.current_entries: list[Any] = []
+        # Other flows in progress for this integration; tests fill this in.
+        self.other_flows: list[Any] = []
         # Core flows hold the HomeAssistant instance; tests may attach one so
         # entry-update helpers can fire listeners and schedule reloads.
         self.hass: Any = None
@@ -87,6 +89,22 @@ class ConfigFlow:
         for entry in self.current_entries:
             if all(entry.data.get(key) == value for key, value in match_dict.items()):
                 raise AbortFlow("already_configured")
+
+    def _async_in_progress(
+        self,
+        include_uninitialized: bool = False,
+        match_context: dict[str, Any] | None = None,
+    ) -> list[Any]:
+        """Return the other flows whose context contains match_context."""
+        wanted = (match_context or {}).items()
+        return [
+            other
+            for other in self.other_flows
+            if all(other.context.get(key) == value for key, value in wanted)
+        ]
+
+    def async_abort(self, *, reason: str) -> dict:
+        return {"type": "abort", "reason": reason}
 
     def _set_confirm_only(self) -> None:
         self.context["confirm_only"] = True
@@ -247,6 +265,10 @@ _install_module(
     "homeassistant.helpers.config_validation",
     empty_config_schema=lambda domain: ("empty_config_schema", domain),
     multi_select=lambda options: ("multi_select", options),
+)
+_install_module("homeassistant.helpers.service_info")
+_install_module(
+    "homeassistant.helpers.service_info.dhcp", DhcpServiceInfo=types.SimpleNamespace
 )
 # Tests patch these per test; the defaults report an empty registry.
 _install_module(

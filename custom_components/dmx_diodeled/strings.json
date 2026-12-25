@@ -34,6 +34,7 @@
     },
     "abort": {
       "already_configured": "Device is already configured",
+      "already_in_progress": "This controller is already being set up",
       "reconfigure_successful": "The controller was reconfigured successfully"
     },
     "error": {
