@@ -31,17 +31,18 @@ If you prefer not to use HACS, you can install the integration manually:
 
 The integration can find controllers on the same local network, so no manual IP lookup is required:
 
-- The integration runs a background listener on UDP port `48899` that watches for the periodic discovery broadcast emitted by compatible (HF-LPB100-based) controllers (`<IP>,<MAC>,<HARDWARE_ID>`).
-- Home Assistant starts the listener only when it loads the integration. It loads the integration when at least one controller is configured, or when `configuration.yaml` has the line below. To discover your **first** controller, add this line and restart Home Assistant (or add the first controller manually, see below):
+- **DHCP discovery:** Home Assistant watches for a device with the network name `HF-LPB100` (the Wi-Fi module in the controller). This can find your **first** controller without any configuration. It needs Home Assistant's `dhcp` integration, which is part of `default_config`. If your router shows a different name for the controller, this method does not find it.
+- **UDP discovery:** The integration listens on UDP port `48899` for the periodic broadcast of compatible (HF-LPB100-based) controllers (`<IP>,<MAC>,<HARDWARE_ID>`). Home Assistant starts this listener only when it loads the integration: when at least one controller is configured, or when `configuration.yaml` has this line (restart Home Assistant after you add it):
 
   ```yaml
   dmx_diodeled:
   ```
+- Other products use the same Wi-Fi module, so Home Assistant can offer a device that is not a DiodeLED controller. Select **Ignore** for such a device.
 - When a controller is detected, Home Assistant automatically shows a notification suggesting to add it. The host is taken from the address the broadcast arrived from, and the port defaults to `8899`.
 - Accepting the prompt immediately creates the integration entry and exposes the light entity (e.g., `light.diodeled_dmx`) — no need to look up the IP in your router.
 - Declining the prompt is safe: the controller is simply not added, and you can add it manually later (see below) or revisit pending discoveries from **Settings** > **Devices & Services**.
 
-> **Note:** Discovery only *offers* to add a controller — it never removes an entry. A controller that has already been added is skipped (matched by its MAC address, or by its host for controllers added manually), so repeated broadcasts will not create duplicate entries. If a discovered controller's MAC address matches an entry but its IP address changed (for example, a new DHCP lease), discovery updates that entry's host and reloads it.
+> **Note:** Discovery only *offers* to add a controller — it never removes an entry. A controller that has already been added is skipped (matched by its MAC address, or by its host for controllers added manually), so repeated broadcasts will not create duplicate entries. If a discovered controller's MAC address matches an entry but its IP address changed (for example, a new DHCP lease), discovery updates that entry's host and reloads it. A repeated broadcast is handled at most once a minute, so an update, or a new offer after you delete an entry, can take about a minute.
 
 ## Adding the Device to Home Assistant (Manual)
 

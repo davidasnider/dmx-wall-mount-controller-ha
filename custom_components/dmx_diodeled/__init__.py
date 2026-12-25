@@ -11,7 +11,7 @@ from homeassistant.const import (
     EVENT_HOMEASSISTANT_STOP,
     Platform,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -120,6 +120,9 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     if transport:
         discovery_state["transport"] = transport
 
+        # Without @callback, Home Assistant runs this in a worker thread, where
+        # closing an event loop transport is not allowed.
+        @callback
         def _stop_discovery_listener(_event) -> None:
             """Close the UDP discovery transport on Home Assistant shutdown."""
             transport.close()

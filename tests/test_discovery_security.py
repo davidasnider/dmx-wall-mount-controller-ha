@@ -1,3 +1,5 @@
+import logging
+import time
 import unittest.mock
 from collections import deque
 
@@ -109,9 +111,10 @@ async def test_dmx_discovery_cache_evicts_oldest():
     hass, _callback, protocol = _make_protocol()
 
     cap = DMXDiscoveryProtocol._SEEN_CACHE_CAP
+    now = time.monotonic()
     # Fill the dedup cache to its cap with synthetic entries (oldest first).
     for i in range(cap):
-        protocol._seen_devices[(f"AA{i:06X}", "192.168.1.50")] = None
+        protocol._seen_devices[(f"AA{i:06X}", "192.168.1.50")] = now
     oldest_key = ("AA000000", "192.168.1.50")
     recent_key = (f"AA{cap - 1:06X}", "192.168.1.50")
 
@@ -153,3 +156,61 @@ async def test_dmx_discovery_rate_limited_device_retried_after_window():
 
     assert hass.async_create_task.call_count == max_tasks + 1
     callback.assert_any_call("192.168.1.50", "B0B0B0B0")
+
+
+def _expire_seen(protocol) -> None:
+    """Make every dedup entry older than the time limit."""
+    elapsed = DMXDiscoveryProtocol._SEEN_TTL_SECONDS + 1
+    for key in protocol._seen_devices:
+        protocol._seen_devices[key] -= elapsed
+
+
+@pytest.mark.asyncio
+async def test_repeated_broadcast_is_handled_again_after_time_limit():
+    """Regression: a controller was ignored until a restart, so an address that
+    changed back was never updated and a deleted controller never offered."""
+    hass, callback, protocol = _make_protocol()
+
+    _send(protocol, "AABBCCDDEEFF")
+    _send(protocol, "AABBCCDDEEFF")
+    assert hass.async_create_task.call_count == 1
+
+    _expire_seen(protocol)
+    _send(protocol, "AABBCCDDEEFF")
+    assert (
+        callback.call_args_list
+        == [unittest.mock.call("192.168.1.50", "AABBCCDDEEFF")] * 2
+    )
+
+    # The time limit starts again.
+    _send(protocol, "AABBCCDDEEFF")
+    assert hass.async_create_task.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_repeated_broadcast_is_logged_once(caplog):
+    """Handling a controller every minute must not fill the log."""
+    _hass, _callback, protocol = _make_protocol()
+    payload = b"10.0.0.99,AABBCCDDEEFF,HF-LPB100"
+
+    with caplog.at_level(logging.INFO):
+        protocol.datagram_received(payload, ("192.168.1.50", 43210))
+        assert len(caplog.records) == 2  # claimed-IP warning and discovery info
+
+        _expire_seen(protocol)
+        protocol.datagram_received(payload, ("192.168.1.50", 43210))
+        assert len(caplog.records) == 2
+
+
+@pytest.mark.asyncio
+async def test_handling_again_at_the_cap_evicts_nothing():
+    _hass, _callback, protocol = _make_protocol()
+    now = time.monotonic()
+    for i in range(DMXDiscoveryProtocol._SEEN_CACHE_CAP):
+        protocol._seen_devices[(f"AA{i:06X}", "192.168.1.50")] = now
+    _expire_seen(protocol)
+
+    _send(protocol, "AA000005")
+
+    assert len(protocol._seen_devices) == DMXDiscoveryProtocol._SEEN_CACHE_CAP
+    assert next(reversed(protocol._seen_devices))[0] == "AA000005"
