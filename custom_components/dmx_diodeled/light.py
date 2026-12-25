@@ -20,10 +20,11 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import (
     CMD_TYPE_BRIGHTNESS,
+    CMD_TYPE_EFFECT,
     CMD_TYPE_POWER,
-    CMD_TYPE_RAINBOW,
     CMD_TYPE_RED,
     DOMAIN,
+    EFFECTS,
     LOGGER,
 )
 from .entity import (
@@ -40,7 +41,8 @@ _COMMAND_FOR_ATTRIBUTE: dict[str, tuple[int, ...]] = {
     "_attr_is_on": tuple(CMD_TYPE_POWER),
     "_attr_brightness": tuple(CMD_TYPE_BRIGHTNESS),
     "_attr_rgb_color": tuple(CMD_TYPE_RED),
-    "_attr_effect": tuple(CMD_TYPE_RAINBOW),
+    "_attr_effect": tuple(CMD_TYPE_EFFECT),
+    "_effect_resumes": tuple(CMD_TYPE_EFFECT),
 }
 
 
@@ -86,13 +88,17 @@ class DiodLEDLight(LightEntity, RestoreEntity):
         self._attr_brightness = 255
         self._attr_rgb_color = (254, 254, 254)
         self._attr_effect = None
-        self._attr_effect_list = [EFFECT_OFF, "Rainbow"]
+        self._attr_effect_list = [EFFECT_OFF, *EFFECTS]
+        # True when an effect was cleared while the light was off: the hardware
+        # resumes it at power-on, so the next power-on must also stop it.
+        self._effect_resumes = False
 
         # What the calls still being sent will lead to. Only valid while
         # _active_calls is not zero; otherwise the attributes above are current.
         self._active_calls = 0
         self._requested_on = False
         self._requested_effect: str | None = None
+        self._requested_rgb_color = self._attr_rgb_color
 
     async def async_added_to_hass(self) -> None:
         """Restore the last known state, since the hardware cannot report it."""
@@ -131,8 +137,12 @@ class DiodLEDLight(LightEntity, RestoreEntity):
         if not self._active_calls:
             self._requested_on = self._attr_is_on
             self._requested_effect = self._attr_effect
+            self._requested_rgb_color = self._attr_rgb_color
         self._requested_on = changes.get("_attr_is_on", self._requested_on)
         self._requested_effect = changes.get("_attr_effect", self._requested_effect)
+        self._requested_rgb_color = changes.get(
+            "_attr_rgb_color", self._requested_rgb_color
+        )
 
         self._active_calls += 1
         await async_run_to_completion(self._async_finish_call(commands, changes))
@@ -159,9 +169,9 @@ class DiodLEDLight(LightEntity, RestoreEntity):
 
         Note (intended behavior): an explicit ``turn_on(effect=EFFECT_OFF)``
         ("off") is the one kwarg combination that does not power on a light
-        that is already off — it only clears the stored effect state. On a
-        light that is on, clearing an active effect does power it off, since
-        no "rainbow off" command exists on the hardware.
+        that is already off — it only clears the stored effect state, and the
+        next power-on stops the effect. On a light that is on, clearing an
+        active effect stops it and restores the last color; the light stays on.
         """
         # Note: All updates are optimistic. The changes are collected here and
         # only stored once the commands were sent, so a failed send does not
@@ -172,16 +182,12 @@ class DiodLEDLight(LightEntity, RestoreEntity):
         # need the state before this call, including calls still being sent.
         if self._active_calls:
             was_on, active_effect = self._requested_on, self._requested_effect
+            last_rgb_color = self._requested_rgb_color
         else:
             was_on, active_effect = self._attr_is_on, self._attr_effect
-        # Power-on is sent on every turn_on, even when the light is believed to
-        # be on: the controller cannot report its state, so HA's view can be
-        # stale (e.g. after a restore or a press on the wall panel). Verified on
-        # hardware: color/brightness commands are ignored while the output is
-        # off (not stored for later), and a repeated power-on leaves the current
-        # output unchanged.
-        send_power = True
-
+            last_rgb_color = self._attr_rgb_color
+        had_effect = active_effect not in (None, EFFECT_OFF) or self._effect_resumes
+        effect = kwargs.get(ATTR_EFFECT)
         LOGGER.debug("Turn On call received for %s", self._attr_name)
 
         commands = []
@@ -208,6 +214,32 @@ class DiodLEDLight(LightEntity, RestoreEntity):
                 min(255, b + w),
             )
 
+        # Power-on is sent on every turn_on, even when the light is believed to
+        # be on: the controller cannot report its state, so HA's view can be
+        # stale (e.g. after a restore or a press on the wall panel). Verified on
+        # hardware: color/brightness commands are ignored while the output is
+        # off (not stored for later), and a repeated power-on leaves the current
+        # output unchanged.
+        # The exception: do not power on a light only to clear its effect.
+        send_power = effect != EFFECT_OFF or (had_effect and was_on)
+
+        if had_effect and effect not in EFFECTS:
+            if not send_power:
+                changes["_effect_resumes"] = True
+            elif (
+                effect == EFFECT_OFF or ATTR_RGB_COLOR in kwargs or self._effect_resumes
+            ):
+                LOGGER.debug("Stopping effect on %s", self._attr_name)
+                commands.append(
+                    self._controller.get_effect_stop_command(zone=self._zone)
+                )
+                changes["_attr_effect"] = None
+                changes["_effect_resumes"] = False
+                # The stop command freezes the light on whatever color the effect
+                # had reached, so send the last color again to keep the hardware
+                # and HA's state in agreement.
+                kwargs.setdefault(ATTR_RGB_COLOR, last_rgb_color)
+
         if ATTR_RGB_COLOR in kwargs:
             # Clamp values to 254 as hardware forbids 255.
             # Storing clamped values so HA state reflects reality.
@@ -223,29 +255,15 @@ class DiodLEDLight(LightEntity, RestoreEntity):
             # command would only cost one more connection and throttle delay.
             commands.extend(self._controller.get_rgb_commands(r, g, b, zone=self._zone))
 
-        if ATTR_EFFECT in kwargs:
-            had_effect = active_effect not in (None, EFFECT_OFF)
-            effect = kwargs[ATTR_EFFECT]
-            if effect == "Rainbow":
-                LOGGER.debug("Setting Effect on %s to %s", self._attr_name, effect)
-                cmd = self._controller.get_rainbow_command(True, zone=self._zone)
-                if cmd:
-                    commands.append(cmd)
-                changes["_attr_effect"] = effect
-            elif effect == EFFECT_OFF:
-                # No "rainbow off" command exists (get_rainbow_command(False) -> None);
-                # mirror async_set_rainbow(False): stop the effect by powering off.
-                if had_effect and was_on:
-                    changes["_attr_is_on"] = False
-                    commands.append(
-                        self._controller.get_power_command(False, zone=self._zone)
-                    )
-                # Otherwise there is nothing to stop. A light that is already off
-                # (possibly with a stale effect state, since async_turn_off does
-                # not clear _attr_effect) must not be powered on here.
-                changes["_attr_effect"] = None
-                send_power = False
-                LOGGER.debug("Clearing effect on %s", self._attr_name)
+        if effect in EFFECTS:
+            LOGGER.debug("Setting Effect on %s to %s", self._attr_name, effect)
+            commands.append(
+                self._controller.get_effect_command(effect, zone=self._zone)
+            )
+            changes["_attr_effect"] = effect
+            changes["_effect_resumes"] = False
+        elif effect == EFFECT_OFF:
+            changes["_attr_effect"] = None
 
         if send_power:
             # Power must come first: commands sent while the output is off are lost.

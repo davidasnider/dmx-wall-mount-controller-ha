@@ -184,7 +184,7 @@ wheels = [
 
 [[package]]
 name = "dmx-wall-mount-controller-ha"
-version = "0.4.62"
+version = "0.6.0"
 source = { virtual = "." }
 
 [package.dev-dependencies]

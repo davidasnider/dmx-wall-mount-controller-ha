@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 from homeassistant.exceptions import HomeAssistantError
 
+from custom_components.dmx_diodeled.const import EFFECTS
 from custom_components.dmx_diodeled.light import EFFECT_OFF, DiodLEDLight
 
 
@@ -29,8 +30,11 @@ def mock_controller() -> Any:
     controller.get_power_command = unittest.mock.Mock(
         side_effect=lambda x, zone=1: ("POWER", x)
     )
-    controller.get_rainbow_command = unittest.mock.Mock(
-        side_effect=lambda x, zone=1: ("RAINBOW", x)
+    controller.get_effect_command = unittest.mock.Mock(
+        side_effect=lambda x, zone=1: ("EFFECT", x)
+    )
+    controller.get_effect_stop_command = unittest.mock.Mock(
+        side_effect=lambda zone=1: ("EFFECT_STOP", zone)
     )
     controller.get_speed_command = unittest.mock.Mock(
         side_effect=lambda x, zone=1: ("SPEED", x)
@@ -135,7 +139,7 @@ async def test_turn_off_sends_power_off(
 def test_light_icon_and_effect_list(light: DiodLEDLight) -> None:
     """Test entity icon and effect_list initialization."""
     assert light._attr_icon == "mdi:led-strip-variant"
-    assert light._attr_effect_list == [EFFECT_OFF, "Rainbow"]
+    assert light._attr_effect_list == [EFFECT_OFF, *EFFECTS]
 
 
 def test_light_state_is_assumed(light: DiodLEDLight) -> None:
@@ -150,12 +154,45 @@ async def test_effect_clear_with_effect_off(
     """Selecting EFFECT_OFF ('off') should clear the active effect on hardware."""
     light._attr_effect = "Rainbow"
     light._attr_is_on = True
+    light._attr_rgb_color = (10, 20, 30)
 
     await light.async_turn_on(effect=EFFECT_OFF)
 
+    # The effect freezes on an arbitrary color, so the stored one is sent again.
+    mock_controller.async_send_commands.assert_awaited_once_with(
+        [("POWER", True), ("EFFECT_STOP", 1), ("RED", 10), ("GREEN", 20), ("BLUE", 30)]
+    )
     assert light._attr_effect is None
-    mock_controller.get_power_command.assert_called_once_with(False, zone=1)
-    mock_controller.async_send_commands.assert_awaited_once_with([("POWER", False)])
+    assert light._attr_is_on is True
+
+
+@pytest.mark.asyncio
+async def test_color_stops_active_effect_first(
+    light: DiodLEDLight, mock_controller: Any
+) -> None:
+    """Picking a color ends the effect, on hardware and in the state."""
+    light._attr_effect = "Color Wheel"
+    light._attr_is_on = True
+
+    await light.async_turn_on(rgb_color=(1, 2, 3))
+
+    mock_controller.async_send_commands.assert_awaited_once_with(
+        [("POWER", True), ("EFFECT_STOP", 1), ("RED", 1), ("GREEN", 2), ("BLUE", 3)]
+    )
+    assert light._attr_effect is None
+
+
+@pytest.mark.asyncio
+async def test_brightness_keeps_active_effect(
+    light: DiodLEDLight, mock_controller: Any
+) -> None:
+    light._attr_effect = "Rainbow"
+    light._attr_is_on = True
+
+    await light.async_turn_on(brightness=128)
+
+    mock_controller.get_effect_stop_command.assert_not_called()
+    assert light._attr_effect == "Rainbow"
 
 
 @pytest.mark.asyncio
@@ -330,15 +367,16 @@ async def test_power_is_sent_before_color_and_brightness(
 
 
 @pytest.mark.asyncio
-async def test_power_is_sent_before_rainbow_effect(
-    light: DiodLEDLight, mock_controller: Any
+@pytest.mark.parametrize("effect", EFFECTS)
+async def test_power_is_sent_before_effect(
+    light: DiodLEDLight, mock_controller: Any, effect: str
 ) -> None:
-    await light.async_turn_on(effect="Rainbow")
+    await light.async_turn_on(effect=effect)
 
     mock_controller.async_send_commands.assert_awaited_once_with(
-        [("POWER", True), ("RAINBOW", True)]
+        [("POWER", True), ("EFFECT", effect)]
     )
-    assert light._attr_effect == "Rainbow"
+    assert light._attr_effect == effect
 
 
 def test_zone_one_light_uses_device_name_and_legacy_unique_id(

@@ -55,7 +55,7 @@ If your controller was not offered automatically (or you prefer to configure it 
    - **Host:** The IP address of your DMX controller on your local network (e.g., `192.168.1.50`).
    - **Port:** `8899` (This is the default port for these devices and rarely needs changing).
    - **Name:** A friendly name for your controller (default is "DiodeLED DMX Controller").
-6. Click **Submit**. Home Assistant checks that the controller accepts a connection (if it cannot, you get a "Could not connect" error and can correct the details), then adds a **device** for the controller with a light entity (e.g., `light.diodeled_dmx`) and a rainbow speed slider.
+6. Click **Submit**. Home Assistant checks that the controller accepts a connection (if it cannot, you get a "Could not connect" error and can correct the details), then adds a **device** for the controller with a light entity (e.g., `light.diodeled_dmx`) and an effect speed slider.
 
 **Requires Home Assistant 2025.11 or newer.**
 
@@ -65,16 +65,18 @@ If the controller's IP address changes, open **Settings** > **Devices & Services
 
 ### Zones
 
-The DI-DMX-WIFI-WMUS-3Z-WH has three zones. By default only zone 1 gets entities. To add zones 2 or 3, select the entry and choose **Configure**, then tick the zones that have lights connected. Each extra zone gets its own light (e.g., "Kitchen Zone 2") and rainbow speed slider; unticking a zone removes its entities.
+The DI-DMX-WIFI-WMUS-3Z-WH has three zones. By default only zone 1 gets entities. To add zones 2 or 3, select the entry and choose **Configure**, then tick the zones that have lights connected. Each extra zone gets its own light (e.g., "Kitchen Zone 2") and effect speed slider; unticking a zone removes its entities.
 
-> **Note:** Only zone 1 has been verified on hardware. Zones 2 and 3 follow the documented packet layout (Byte 5 = zone number) but are untested.
+> **Note:** Only zone 1 has been verified with lights connected. Zones 2 and 3 use the same zone bitmask (Byte 6), and zone 1 lights were confirmed to ignore them, but nobody has yet seen lights on those zones respond.
+>
+> **Upgrading to 0.6.0:** earlier versions sent every zone 1 command to *all* zones by mistake. If you have lights on zones 2 or 3 that followed the main light, enable those zones here to keep controlling them.
 
 **Supported Entity Features:**
 - **Power:** On/Off control. Every turn-on (including a color, brightness or effect change) sends the power-on command first: the hardware ignores color and brightness commands while it is off, and a repeated power-on is harmless (both verified on hardware).
 - **Brightness:** 0-255 scaling (automatically mapped to the hardware's 8 native steps).
 - **Color:** Full RGB color wheel support (the light exposes the RGB color mode only, since the hardware's dedicated white channel is non-functional; White intensities are mixed into the RGB spectrum rather than sent as a separate channel).
-- **Effects:** Built-in "Rainbow" animation effect selectable from the dashboard; effects can be cleared by selecting "Off" (which stops the effect by powering off, since no "rainbow off" command exists on the hardware).
-- **Rainbow Speed:** A slider (1 = slowest, 10 = fastest) sets the playback speed of the Rainbow effect. Like the light, it shows the last value sent and is restored after a restart.
+- **Effects:** Ten built-in effects, selectable from the dashboard: RGB Fade, Pastel Fade, Rainbow, Rainbow Steps, Soft White Fade, Color Build, Color Washout, RGB Jump, Color Wheel and Pastel Wheel. The hardware does not name its patterns, so these names are descriptive. Selecting "Off" or picking a color stops the effect and leaves the light on.
+- **Effect Speed:** A slider (1 = slowest, 10 = fastest) sets the playback speed of the effects. The steps are uneven: on RGB Jump, each color lasts over 20 seconds at 1, 2.5 seconds at 5 and 0.1 seconds at 10. **Speeds 9 and 10 flash rapidly on some effects**, so avoid them around anyone sensitive to flashing lights. Like the light, the slider shows the last value sent and is restored after a restart.
 - **Device:** All entities are grouped under one device showing the manufacturer, model, the MAC address (for discovered controllers) and a **Visit** link to the controller's built-in web settings page.
 - **State:** The controller cannot report its state, so Home Assistant shows the last state it sent (an *assumed* state, with separate on/off buttons to resync the light). This state is restored after a Home Assistant restart. If a command cannot reach the controller, Home Assistant shows an error and keeps the previous state.
 
@@ -149,27 +151,32 @@ uv run python test_idle_timeout.py --ip <YOUR_CONTROLLER_IP> [--wait 305]
 
 ### 5. Broadcast ("All Zones") Command Testing
 
-To test the hardware's "all zones" behavior, use `test_broadcast_command.py`. It sends a Power ON → full-white RGBW → brightness (0x05) → Power OFF sequence for each Byte 5 zone candidate (`0x00` through `0x04`) so you can watch whether any of them acts as a broadcast affecting all decoders/universes:
+To see which lights each zone controls, use `test_broadcast_command.py`. It sends a Power ON → full-white RGBW → brightness (0x05) → Power OFF sequence to all zones at once, then to zones 1, 2 and 3 individually:
 ```bash
 uv run python test_broadcast_command.py --ip <YOUR_CONTROLLER_IP> [--pause 3.0]
 ```
 
-You can also target a single zone candidate (1-3 for zones, 0 or 4 for broadcast) through the CLI script:
+You can also target one zone (1-3) or all zones (0) through the CLI script:
 ```bash
 uv run python test_controller_cli.py --ip <YOUR_CONTROLLER_IP> --zone 0 power on
-uv run python test_controller_cli.py --ip <YOUR_CONTROLLER_IP> --zone 4 power on
+uv run python test_controller_cli.py --ip <YOUR_CONTROLLER_IP> --zone 2 power on
 ```
 
 ### 6. Dynamic Programs
 
 Test built-in controller animations natively.
 
-Activate Rainbow Animation:
+Start an effect (run `effect --help` for all names):
 ```bash
 uv run python test_controller_cli.py effect rainbow
 ```
 
-Change Rainbow Animation Speed (Range is 1 to 10):
+Stop the effect, leaving the light on:
+```bash
+uv run python test_controller_cli.py effect stop
+```
+
+Change the effect speed (Range is 1 to 10):
 ```bash
 # Slowest speed
 uv run python test_controller_cli.py speed 1
@@ -203,7 +210,7 @@ The hardware controller only supports **one active TCP connection at a time**. I
 Additionally, the hardware requires commands to be sent individually (one TCP connection for each command) with a 0.1s delay between payloads (`THROTTLE_DELAY` in `const.py`). The integration does this automatically with a command queue:
 
 - When commands arrive faster than the controller accepts them (for example, while you drag a color or brightness slider), a newer value replaces an older value that is not sent yet.
-- Turning a zone off goes before all other queued commands, and cancels the zone's queued commands. A color, brightness or speed that was not sent yet is sent with the zone's next power-on.
+- Turning a zone off goes before all other queued commands, and cancels the zone's queued commands. A color, brightness, speed or effect stop that was not sent yet is sent with the zone's next power-on.
 - Zones take turns, so many changes in one zone do not block the other zones.
 
 ### 2. Verify Basic Connectivity with the CLI

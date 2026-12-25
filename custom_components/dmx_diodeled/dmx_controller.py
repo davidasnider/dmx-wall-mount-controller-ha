@@ -10,14 +10,16 @@ from .const import (
     BRIGHTNESS_MIN,
     CMD_TYPE_BLUE,
     CMD_TYPE_BRIGHTNESS,
+    CMD_TYPE_EFFECT,
+    CMD_TYPE_EFFECT_STOP,
     CMD_TYPE_GREEN,
     CMD_TYPE_POWER,
-    CMD_TYPE_RAINBOW,
     CMD_TYPE_RED,
     CMD_TYPE_SPEED,
     CMD_TYPE_WHITE,
     CONNECT_TIMEOUT,
-    CONSTANTS,
+    CONSTANT,
+    EFFECTS,
     FOOTER,
     HEADER,
     IDENTIFIER,
@@ -25,24 +27,26 @@ from .const import (
     SPEED_MAX,
     SPEED_MIN,
     THROTTLE_DELAY,
+    VAL_EFFECT_STOP,
     VAL_POWER_OFF,
     VAL_POWER_ON,
-    VAL_RAINBOW_ON,
+    ZONE_ALL,
+    ZONE_ALL_MASK,
+    ZONES,
 )
 
 _PACKET_SUFFIX = bytes(FOOTER)
 _PACKET_HEADER_IDENTIFIER = bytes([HEADER, *IDENTIFIER])
-_PACKET_CONSTANTS_TAIL = bytes(CONSTANTS[1:])
-_PACKET_PREFIXES = tuple(
-    _PACKET_HEADER_IDENTIFIER + bytes((z,)) + _PACKET_CONSTANTS_TAIL for z in range(256)
-)
+# Byte 6 selects the target zones as a bitmask.
+_ZONE_MASKS = {ZONE_ALL: ZONE_ALL_MASK, **{zone: 1 << (zone - 1) for zone in ZONES}}
 
 
 Command = tuple[list[int], int] | tuple[list[int], int, int]
 CommandType = tuple[int, ...]
 
 _POWER: CommandType = tuple(CMD_TYPE_POWER)
-_RAINBOW: CommandType = tuple(CMD_TYPE_RAINBOW)
+_EFFECT: CommandType = tuple(CMD_TYPE_EFFECT)
+_EFFECT_STOP: CommandType = tuple(CMD_TYPE_EFFECT_STOP)
 
 
 class _Request:
@@ -72,7 +76,10 @@ class _QueuedCommand:
     """
 
     def __init__(self, cmd_type: list[int], val: int, zone: int, packet: bytes) -> None:
-        self.cmd_type: CommandType = tuple(cmd_type)
+        # Starting and stopping an effect are two values of one setting, so the
+        # newer one replaces the other. Both use the start command's type here.
+        self.is_effect_stop = tuple(cmd_type) == _EFFECT_STOP
+        self.cmd_type: CommandType = _EFFECT if self.is_effect_stop else tuple(cmd_type)
         self.val = val
         self.zone = zone
         self.packet = packet
@@ -135,27 +142,19 @@ class DiodLEDController:
         elif val > 254:
             val = 254
 
-        # Byte 7, 8, 9 are the command components
-        # Checksum = (Byte 7 + Byte 8 + Byte 9) mod 256
-        # Performance optimization: using & 0xFF is slightly faster than % 256
-        checksum = (cmd_type[0] + cmd_type[1] + val) & 0xFF
+        # SECURITY: Reject unknown zones instead of clamping them, because silently
+        # mapping an invalid value could turn the packet into an all-zones command.
+        if zone not in _ZONE_MASKS:
+            raise ValueError(f"zone must be one of {list(_ZONE_MASKS)}, got {zone!r}")
 
-        # SECURITY: Reject out-of-range zones instead of clamping them, because silently mapping
-        # an invalid value to 0x00 would turn the packet into a broadcast affecting all zones.
-        # (A raw ValueError from bytes() here would also escape async_send_commands error handling.)
-        # Performance optimization: Using array lookup pre-calculated prefixes avoids the
-        # overhead of if/elif branching and dynamic string concatenation.
-        try:
-            # We explicitly check bounds to ensure negative values don't
-            # successfully index from the end of the tuple.
-            if not 0 <= zone <= 0xFF:
-                raise IndexError()
-            prefix = _PACKET_PREFIXES[zone]
-        except (IndexError, TypeError):
-            raise ValueError(f"zone must be a byte (0-255), got {zone!r}") from None
-
+        # The checksum covers Bytes 5-9: constant, zone mask and command components.
+        # The hardware ignores packets whose checksum is wrong.
+        body = bytes((CONSTANT, _ZONE_MASKS[zone], cmd_type[0], cmd_type[1], val))
         return (
-            prefix + bytes((cmd_type[0], cmd_type[1], val, checksum)) + _PACKET_SUFFIX
+            _PACKET_HEADER_IDENTIFIER
+            + body
+            + bytes((sum(body) & 0xFF,))
+            + _PACKET_SUFFIX
         )
 
     async def async_send_commands(
@@ -218,12 +217,16 @@ class DiodLEDController:
 
         Color, brightness and speed are kept for the next power-on: the
         hardware does not store them while it is off, and would otherwise come
-        back with older values than Home Assistant shows. A dropped effect
-        start is not kept, because power-off is also how an effect is stopped.
+        back with older values than Home Assistant shows. An effect stop is
+        kept too: a running effect resumes at power-on, and the hardware ignores
+        a stop while it is off. A dropped effect start is not kept, so that a
+        light that was turned off does not come back with a new effect.
         """
         deferred = self._deferred.setdefault(zone, {})
         for command in commands:
-            if command.cmd_type in (_POWER, _RAINBOW):
+            if command.cmd_type == _POWER or (
+                command.cmd_type == _EFFECT and not command.is_effect_stop
+            ):
                 command.settle(superseded=True)
                 continue
             if not (keep_newer and command.cmd_type in deferred):
@@ -246,6 +249,8 @@ class DiodLEDController:
                 for cmd_type, other in deferred.items()
                 if cmd_type not in queued_types
             ]
+            # Stop first: it would freeze the effect's color over a restored one.
+            restored.sort(key=lambda other: not other.is_effect_stop)
             deferred.clear()
             pending[:0] = [command, *restored]
         else:
@@ -434,13 +439,18 @@ class DiodLEDController:
         """Get a list of RGBW command tuples."""
         return [*self.get_rgb_commands(r, g, b, zone=zone), (CMD_TYPE_WHITE, w, zone)]
 
-    def get_rainbow_command(
-        self, on: bool, zone: int = 0x01
-    ) -> tuple[list[int], int, int] | None:
-        """Get the rainbow effect command tuple."""
-        if on:
-            return (CMD_TYPE_RAINBOW, VAL_RAINBOW_ON, zone)
-        return None
+    def get_effect_command(
+        self, effect: str, zone: int = 0x01
+    ) -> tuple[list[int], int, int]:
+        """Get the command tuple that starts a built-in effect (a key of EFFECTS)."""
+        return (CMD_TYPE_EFFECT, EFFECTS[effect], zone)
+
+    def get_effect_stop_command(self, zone: int = 0x01) -> tuple[list[int], int, int]:
+        """Get the command tuple that stops the running effect.
+
+        The light stays on, frozen on the color the effect had reached.
+        """
+        return (CMD_TYPE_EFFECT_STOP, VAL_EFFECT_STOP, zone)
 
     def get_speed_command(
         self, speed: int, zone: int = 0x01
@@ -465,18 +475,13 @@ class DiodLEDController:
         """Set RGBW values."""
         await self.async_send_commands(self.get_rgbw_commands(r, g, b, w, zone=zone))
 
-    async def async_set_rainbow(self, on: bool, zone: int = 0x01) -> None:
-        """Activate or deactivate the rainbow effect.
+    async def async_set_effect(self, effect: str, zone: int = 0x01) -> None:
+        """Start a built-in effect (a key of EFFECTS)."""
+        await self.async_send_commands([self.get_effect_command(effect, zone=zone)])
 
-        Deactivation powers the controller off, since there is no dedicated
-        'rainbow off' command on the hardware.
-        """
-        cmd = self.get_rainbow_command(on, zone=zone)
-        if cmd:
-            await self.async_send_commands([cmd])
-        else:
-            # Turn off power as a safe default when disabling rainbow effect
-            await self.async_set_power(False, zone=zone)
+    async def async_stop_effect(self, zone: int = 0x01) -> None:
+        """Stop the running effect, leaving the light on."""
+        await self.async_send_commands([self.get_effect_stop_command(zone=zone)])
 
     async def async_set_speed(self, speed: int, zone: int = 0x01) -> None:
         """Set pattern speed (1-10)."""
