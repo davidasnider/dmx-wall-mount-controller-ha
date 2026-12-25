@@ -1,4 +1,4 @@
-"""Support for the DiodeLED DMX Controller rainbow speed."""
+"""Support for the DiodeLED DMX Controller effect speed."""
 
 from typing import Any
 
@@ -23,7 +23,7 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up the DiodeLED DMX Controller rainbow speed numbers."""
+    """Set up the DiodeLED DMX Controller effect speed numbers."""
     controller = hass.data[DOMAIN][entry.entry_id]
 
     async_add_entities(
@@ -32,7 +32,7 @@ async def async_setup_entry(
 
 
 class DiodLEDSpeed(NumberEntity, RestoreEntity):
-    """Playback speed of the built-in Rainbow effect (1 = slowest, 10 = fastest)."""
+    """Playback speed of the built-in effects (1 = slowest, 10 = fastest)."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
@@ -48,7 +48,7 @@ class DiodLEDSpeed(NumberEntity, RestoreEntity):
         """Initialize the speed number."""
         self._controller = controller
         self._zone = zone
-        self._attr_name = "Rainbow speed" if zone == 1 else f"Zone {zone} rainbow speed"
+        self._attr_name = "Effect speed" if zone == 1 else f"Zone {zone} effect speed"
         self._attr_unique_id = zone_unique_id(entry.entry_id, zone, "speed")
         self._attr_device_info = device_info(entry)
         # Unknown until set: the controller cannot report its current speed.
@@ -73,7 +73,7 @@ class DiodLEDSpeed(NumberEntity, RestoreEntity):
         """Send the new speed to the controller."""
         # round() on a float without ndigits already returns an int.
         speed = round(value)
-        LOGGER.debug("Setting rainbow speed on zone %s to %s", self._zone, speed)
+        LOGGER.debug("Setting effect speed on zone %s to %s", self._zone, speed)
         await async_run_to_completion(self._async_send_speed(speed))
 
     async def _async_send_speed(self, speed: int) -> None:

@@ -65,38 +65,32 @@ The following is a list of features and hardware limits that need to be tested a
 **Result:** The hardware did not respond to the White channel commands.
 **Conclusion:** The dedicated White channel is broken or unsupported on this controller. While the Home Assistant integration automatically compensates for this by converting requested White values into RGB mixing, the CLI script sends the raw White channel command directly to the hardware for testing purposes.
 
-## Feature 7: Zone Command Identification (Testing Byte 5)
-**Status:** 🟡 IMPLEMENTED, UNVERIFIED — Zones 2 and 3 can be enabled in the integration options, but the test hardware only has lights on zone 1, so Byte 5 = 02/03 has not been confirmed to route to a physical zone.
+## Feature 7: Zone Command Identification
+**Status:** ✅ TESTED (2026-12-25) — Byte 6 selects the zone. Zones 2 and 3 have not been seen lighting up.
 
-**Context:** In all of the 12-byte payloads you successfully captured and copied as a hex stream (such as the Power ON command 55997ebd01ff0212abbfaaaa), Byte 5 was consistently 01. Since your specific controller model (DI-DMX-WIFI-WMUS-3Z-WH) is rated for 3 independent zones, it is highly probable that 01 represents Zone 1.
-**Test to Execute:** Send raw TCP packets to port 8899 where you keep the frame exactly the same as your captured Power ON or Power OFF commands, but change Byte 5 from 01 to 02 and then to 03.
-**Objective:** To verify if the DMX processor accepts sequential integers in Byte 5 to route instructions to independent physical zones.
+**Test Executed:** With zone 1 lights solid blue, sent full red with different zone bytes and watched for magenta through a camera. The checksum covered Bytes 5-9 unless noted.
 
-## Feature 8: "All Zones" Broadcast Command
-**Status:** ✅ IMPLEMENTED & TEST SCRIPT READY — Zone parameter & broadcast bytes supported.
+**Result:**
 
-**Context:** The installation guide for your device states that a short press of the master power button on the glass panel toggles all zones and channels ON or OFF simultaneously.
+| Byte 5 | Byte 6 | Zone 1 lights |
+|---|---|---|
+| `01` | `FF` | respond |
+| `01` | `01` | respond |
+| `01` | `02`, `04`, `08` | ignore |
+| `00`, `02`, `04` | `FF` | respond |
+| `02`, `03` | `FF`, checksum over Bytes 7-9 only | ignore |
 
-**Test Script Created:** `test_broadcast_command.py` has been implemented to fire sequential test sequences (Power ON/OFF, RGBW color, brightness) using Byte 5 values `0x00`, `0x01`, `0x02`, `0x03`, and `0x04` across all connected decoders/universes.
+**Conclusion:** Byte 6 is a bitmask of the target zones (zone 1 = `01`, zone 2 = `02`, zone 3 = `04`, all = `FF`). Byte 5 does not select a zone. The checksum is the sum of Bytes 5-9; summing Bytes 7-9 only appeared to work because `01` + `FF` adds up to zero. Versions before 0.6.0 put the zone in Byte 5 with the short checksum, so zone 2 and 3 commands were ignored and zone 1 commands went to every zone.
 
-**Packet Structure:**
-- Zone 1: `55 99 7e bd 01 ff ...` (Default)
-- Zone 2: `55 99 7e bd 02 ff ...`
-- Zone 3: `55 99 7e bd 03 ff ...`
-- Broadcast Candidate 1: `55 99 7e bd 00 ff ...`
-- Broadcast Candidate 2: `55 99 7e bd 04 ff ...`
+**Still open:** Confirm on a controller with lights on zones 2 and 3.
 
-**Usage:**
+## Feature 8: "All Zones" Command
+**Status:** ✅ IMPLEMENTED — Byte 6 = `FF` addresses every zone (`--zone 0` in the CLI script).
+
+`test_broadcast_command.py` sends a test sequence to all zones, then to each zone on its own:
 ```bash
 uv run python test_broadcast_command.py --ip <CONTROLLER_IP>
 ```
-or via CLI:
-```bash
-uv run python test_controller_cli.py --ip <CONTROLLER_IP> --zone 0 power on
-uv run python test_controller_cli.py --ip <CONTROLLER_IP> --zone 4 power on
-```
-
-**Objective:** To enable the custom component to mirror the physical controller's capability to fire a single packet that affects all DMX universes connected to the bridge.
 
 ## Feature 9: Remote ID Addressing for Multi-Zone Control
 **Context:** In similar 2.4 GHz and Wi-Fi-to-RF lighting protocols (like Mi-Light or some Sunricher OEM remotes), multi-zone control is occasionally achieved by altering the paired device/remote identifier slightly instead of using a specific zone byte. In your captures, Bytes 2, 3, and 4 are consistently fixed as 99 7e bd.
@@ -129,3 +123,20 @@ uv run python test_controller_cli.py --ip <CONTROLLER_IP> --zone 4 power on
 - A Power ON sent while the output is already ON has **no visible effect** (no flicker, color unchanged).
 
 **Conclusion:** The integration sends Power ON first on every turn-on, followed by any color, brightness or effect commands.
+
+## Hardware Finding: Built-in Effects, Stop Command and Speed
+**Status:** ✅ TESTED (2026-12-25), measured from a camera stream
+
+**Effects (`02 4E`):** Values `15`-`1E` are ten distinct patterns (see `EFFECTS` in `const.py`). `1F`-`27` look the same as `15`. `00`, `01`, `08`, `10`-`14`, `28`, `30`, `40` and `80` do nothing. Other values were not tried.
+
+**Stop (`02 4F 15`):** Freezes the running effect on its current color, with the light still on. Ignored while the output is off.
+
+**Power and color:** A running effect resumes after Power OFF and ON, so powering off does not end it. A color command does end it.
+
+**Speed (`08 22`):** Seconds per color on RGB Jump (`1C`):
+
+| Speed | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Seconds | over 22 | 12.5 | 7.5 | 5 | 2.5 | 1.25 | 0.6 | 0.3 | 0.15 | 0.1 |
+
+The command bytes were first found in [sunricher-wifi-mqtt](https://github.com/magcode/sunricher-wifi-mqtt), which drives a related controller.

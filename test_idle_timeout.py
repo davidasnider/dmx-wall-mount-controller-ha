@@ -16,26 +16,14 @@ import os
 import shutil
 import subprocess
 import sys
-import unittest.mock
 from collections.abc import Callable
 
-# Mock Home Assistant modules so they don't break the import. setdefault keeps
-# the shared stubs from tests/conftest.py when a unit test imports this script.
-sys.modules.setdefault("homeassistant", unittest.mock.MagicMock())
-sys.modules.setdefault("homeassistant.config_entries", unittest.mock.MagicMock())
-sys.modules.setdefault("homeassistant.const", unittest.mock.MagicMock())
-sys.modules.setdefault("homeassistant.core", unittest.mock.MagicMock())
-sys.modules.setdefault("homeassistant.components", unittest.mock.MagicMock())
-sys.modules.setdefault("homeassistant.components.light", unittest.mock.MagicMock())
-sys.modules.setdefault("homeassistant.helpers", unittest.mock.MagicMock())
-sys.modules.setdefault(
-    "homeassistant.helpers.entity_platform", unittest.mock.MagicMock()
-)
-sys.modules.setdefault(
-    "homeassistant.helpers.config_validation", unittest.mock.MagicMock()
-)
-
+# Allow running from a checkout, without Home Assistant installed.
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
+if "homeassistant" not in sys.modules:
+    # Reuse the unit tests' Home Assistant stubs. Under pytest they are already
+    # installed, and importing them again would replace them.
+    import tests.conftest  # noqa: F401
 
 from custom_components.dmx_diodeled.dmx_controller import DiodLEDController
 

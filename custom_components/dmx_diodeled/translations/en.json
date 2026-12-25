@@ -44,7 +44,7 @@
     "step": {
       "init": {
         "title": "Controller zones",
-        "description": "Select the zones that have lights connected. Each selected zone gets its own light and rainbow speed entities. Only zone 1 has been verified on hardware.",
+        "description": "Select the zones that have lights connected. Each selected zone gets its own light and effect speed entities. Only zone 1 has been verified on hardware.",
         "data": {
           "zones": "Zones"
         }

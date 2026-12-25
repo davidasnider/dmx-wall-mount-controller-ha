@@ -18,9 +18,10 @@ from custom_components.dmx_diodeled import dmx_controller
 from custom_components.dmx_diodeled.const import (
     CMD_TYPE_BLUE,
     CMD_TYPE_BRIGHTNESS,
+    CMD_TYPE_EFFECT,
+    CMD_TYPE_EFFECT_STOP,
     CMD_TYPE_GREEN,
     CMD_TYPE_POWER,
-    CMD_TYPE_RAINBOW,
     CMD_TYPE_RED,
     CMD_TYPE_SPEED,
 )
@@ -39,11 +40,14 @@ NAMES = {
 
 def describe(packet: bytes) -> str:
     """Turn a packet into e.g. "1:on" or "2:r=10" (zone:command)."""
-    zone, cmd_type, val = packet[4], tuple(packet[6:8]), packet[8]
+    # Byte 6 is the zone bitmask: 1, 2, 4 for zones 1, 2, 3.
+    zone, cmd_type, val = packet[5].bit_length(), tuple(packet[6:8]), packet[8]
     if cmd_type == tuple(CMD_TYPE_POWER):
         name = "on" if val == 0xAB else "off"
-    elif cmd_type == tuple(CMD_TYPE_RAINBOW):
-        name = "rainbow"
+    elif cmd_type == tuple(CMD_TYPE_EFFECT):
+        name = f"effect={val:#x}"
+    elif cmd_type == tuple(CMD_TYPE_EFFECT_STOP):
+        name = "stop"
     else:
         name = f"{NAMES[cmd_type]}={val}"
     return f"{zone}:{name}"
@@ -231,35 +235,117 @@ async def test_power_off_passes_other_zones(
     assert hardware.sent == ["1:on", "2:off", "1:r=1", "1:g=2", "1:b=3"]
 
 
+COLOR = ["1:r=1", "1:g=2", "1:b=3"]
+
+
 @pytest.mark.asyncio
-async def test_effect_off_stops_a_rainbow_that_is_still_queued(
+async def test_effect_off_replaces_an_effect_that_is_still_queued(
     hardware: FakeHardware, light: DiodLEDLight
 ) -> None:
-    """The effect must not start later, nor come back with the next power-on."""
+    """The effect must not start at all, and the light stays on."""
+    light._attr_rgb_color = (1, 2, 3)
     hardware.gate.clear()
     tasks = await start(
-        light.async_turn_on(effect="Rainbow"), light.async_turn_on(effect="off")
+        light.async_turn_on(),
+        light.async_turn_on(effect="Rainbow"),
+        light.async_turn_on(effect="off"),
     )
     hardware.gate.set()
     await asyncio.gather(*tasks)
-    assert light._attr_effect is None
-    assert light._attr_is_on is False
 
-    await light.async_turn_on()
-    assert hardware.sent == ["1:on", "1:off", "1:on"]
+    assert light._attr_effect is None
+    assert light._attr_is_on is True
+    assert hardware.sent == ["1:on", "1:on", "1:stop", *COLOR]
 
 
 @pytest.mark.asyncio
-async def test_same_tick_effect_off_sees_the_requested_rainbow(
+async def test_newest_effect_wins(hardware: FakeHardware, light: DiodLEDLight) -> None:
+    hardware.gate.clear()
+    tasks = await start(
+        light.async_turn_on(),
+        light.async_turn_on(effect="Rainbow"),
+        light.async_turn_on(effect="off"),
+        light.async_turn_on(effect="RGB Jump"),
+    )
+    hardware.gate.set()
+    await asyncio.gather(*tasks)
+
+    assert light._attr_effect == "RGB Jump"
+    assert hardware.sent[-1] == "1:effect=0x1c"
+    assert "1:stop" not in hardware.sent
+
+
+@pytest.mark.asyncio
+async def test_effect_off_keeps_a_color_that_is_still_queued(
     hardware: FakeHardware, light: DiodLEDLight
 ) -> None:
-    await asyncio.gather(
-        light.async_turn_on(effect="Rainbow"), light.async_turn_on(effect="off")
+    """The color sent after the stop is the requested one, not the stored one."""
+    hardware.gate.clear()
+    tasks = await start(
+        light.async_turn_on(rgb_color=(1, 2, 3), effect="Rainbow"),
+        light.async_turn_on(effect="off"),
     )
+    hardware.gate.set()
+    await asyncio.gather(*tasks)
 
+    assert hardware.sent[-3:] == COLOR
+    assert light._attr_rgb_color == (1, 2, 3)
     assert light._attr_effect is None
+
+
+@pytest.mark.asyncio
+async def test_stop_dropped_by_power_off_is_sent_at_power_on(
+    hardware: FakeHardware, light: DiodLEDLight
+) -> None:
+    """The hardware resumes an effect at power-on, so the stop must not be lost."""
+    await light.async_turn_on(rgb_color=(1, 2, 3), effect="Rainbow")
+    hardware.sent.clear()
+    hardware.gate.clear()
+    tasks = await start(light.async_turn_on(effect="off"), light.async_turn_off())
+    hardware.gate.set()
+    await asyncio.gather(*tasks)
+    assert hardware.sent == ["1:on", "1:off"]
+    assert light._attr_effect is None
+
+    hardware.sent.clear()
+    await light.async_turn_on()
+    # Stop goes before the color, or it would freeze the effect's color.
+    assert hardware.sent == ["1:on", "1:stop", *COLOR]
+
+
+@pytest.mark.asyncio
+async def test_effect_cleared_while_off_is_stopped_at_power_on(
+    hardware: FakeHardware, light: DiodLEDLight
+) -> None:
+    await light.async_turn_on(rgb_color=(1, 2, 3), effect="Rainbow")
+    await light.async_turn_off()
+    hardware.sent.clear()
+
+    await light.async_turn_on(effect="off")
+    assert hardware.sent == []
     assert light._attr_is_on is False
-    assert "1:rainbow" not in hardware.sent
+
+    await light.async_turn_on()
+    assert hardware.sent == ["1:on", "1:stop", *COLOR]
+
+    # Only once.
+    hardware.sent.clear()
+    await light.async_turn_on()
+    assert hardware.sent == ["1:on"]
+
+
+@pytest.mark.asyncio
+async def test_effect_resumes_after_plain_off_and_on(
+    hardware: FakeHardware, light: DiodLEDLight
+) -> None:
+    """The hardware resumes the effect, so Home Assistant keeps showing it."""
+    await light.async_turn_on(effect="Rainbow")
+    await light.async_turn_off()
+    hardware.sent.clear()
+    await light.async_turn_on()
+
+    assert hardware.sent == ["1:on"]
+    assert light._attr_effect == "Rainbow"
 
 
 @pytest.mark.asyncio
@@ -362,7 +448,7 @@ async def test_close_drops_queue_and_rejects_new_commands(
 async def test_invalid_command_queues_nothing(
     hardware: FakeHardware, controller: DiodLEDController
 ) -> None:
-    with pytest.raises(ValueError, match="zone must be a byte"):
+    with pytest.raises(ValueError, match="zone must be one of"):
         await controller.async_send_commands(
             [(CMD_TYPE_RED, 1, 1), (CMD_TYPE_RED, 1, 999)]
         )

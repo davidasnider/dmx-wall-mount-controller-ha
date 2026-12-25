@@ -38,7 +38,7 @@ def test_speed_range_and_identity(speed: DiodLEDSpeed) -> None:
     assert (speed._attr_native_min_value, speed._attr_native_max_value) == (1, 10)
     assert speed._attr_native_step == 1
     assert speed._attr_assumed_state is True
-    assert speed._attr_name == "Rainbow speed"
+    assert speed._attr_name == "Effect speed"
     assert speed._attr_unique_id == "diodeled_dmx_test_entry_id_speed"
     assert speed._attr_device_info["identifiers"] == {("dmx_diodeled", "test_entry_id")}
     # Unknown until set: the hardware cannot report it.
@@ -48,7 +48,7 @@ def test_speed_range_and_identity(speed: DiodLEDSpeed) -> None:
 def test_other_zone_naming(mock_controller: Any, entry: Any) -> None:
     speed = DiodLEDSpeed(mock_controller, entry, zone=3)
 
-    assert speed._attr_name == "Zone 3 rainbow speed"
+    assert speed._attr_name == "Zone 3 effect speed"
     assert speed._attr_unique_id == "diodeled_dmx_test_entry_id_zone_3_speed"
 
 

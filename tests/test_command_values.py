@@ -78,9 +78,9 @@ def test_build_packet_clamps_negative_value(controller: DiodLEDController) -> No
     """A negative value is clamped to 0 and the checksum reflects the clamp.
 
     CMD_TYPE_RED = [0x08, 0x48]; clamped val = 0x00;
-    checksum = (0x08 + 0x48 + 0x00) & 0xFF = 0x50.
+    checksum = (0x01 + 0x01 + 0x08 + 0x48 + 0x00) & 0xFF = 0x52.
     """
-    expected = "55997ebd01ff08480050aaaa"  # pragma: allowlist secret
+    expected = "55997ebd010108480052aaaa"  # pragma: allowlist secret
     assert controller._build_packet(CMD_TYPE_RED, -5).hex() == expected
 
 
@@ -90,7 +90,7 @@ def test_build_packet_clamps_oversized_value(
     """A value above 254 is clamped to 0xFE and the checksum reflects the clamp.
 
     CMD_TYPE_RED = [0x08, 0x48]; clamped val = 0xFE;
-    checksum = (0x08 + 0x48 + 0xFE) & 0xFF = 0x4E.
+    checksum = (0x01 + 0x01 + 0x08 + 0x48 + 0xFE) & 0xFF = 0x50.
     """
-    expected = "55997ebd01ff0848fe4eaaaa"  # pragma: allowlist secret
+    expected = "55997ebd01010848fe50aaaa"  # pragma: allowlist secret
     assert controller._build_packet(CMD_TYPE_RED, 300).hex() == expected

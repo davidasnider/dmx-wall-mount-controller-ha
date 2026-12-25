@@ -3,24 +3,19 @@ import asyncio
 import logging
 import os
 import sys
-from unittest.mock import MagicMock
 
-# Mock Home Assistant modules so they don't break the import. setdefault keeps
-# the shared stubs from tests/conftest.py when a unit test imports this script.
-sys.modules.setdefault("homeassistant", MagicMock())
-sys.modules.setdefault("homeassistant.config_entries", MagicMock())
-sys.modules.setdefault("homeassistant.const", MagicMock())
-sys.modules.setdefault("homeassistant.core", MagicMock())
-sys.modules.setdefault("homeassistant.components", MagicMock())
-sys.modules.setdefault("homeassistant.components.light", MagicMock())
-sys.modules.setdefault("homeassistant.helpers", MagicMock())
-sys.modules.setdefault("homeassistant.helpers.entity_platform", MagicMock())
-sys.modules.setdefault("homeassistant.helpers.config_validation", MagicMock())
-
-# Put custom_components in path to load module independently of Home Assistant
+# Allow running from a checkout, without Home Assistant installed.
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
+if "homeassistant" not in sys.modules:
+    # Reuse the unit tests' Home Assistant stubs. Under pytest they are already
+    # installed, and importing them again would replace them.
+    import tests.conftest  # noqa: F401
 
+from custom_components.dmx_diodeled.const import EFFECTS
 from custom_components.dmx_diodeled.dmx_controller import DiodLEDController
+
+# Command-line spelling of each effect, e.g. "rgb-fade" for "RGB Fade"
+EFFECT_NAMES = {name.lower().replace(" ", "-"): name for name in EFFECTS}
 
 
 async def main() -> None:
@@ -37,7 +32,7 @@ async def main() -> None:
         "--zone",
         type=int,
         default=1,
-        help="Target zone byte (1-3 for zones, 0 or 4 for broadcast; default: 1)",
+        help="Target zone byte (1-3 for zones, 0 for all zones; default: 1)",
     )
 
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
@@ -70,7 +65,7 @@ async def main() -> None:
 
     # Effect
     cmd_effect = subparsers.add_parser("effect", help="Trigger built-in routines")
-    cmd_effect.add_argument("name", choices=["rainbow"], help="Effect name")
+    cmd_effect.add_argument("name", choices=["stop", *EFFECT_NAMES], help="Effect name")
 
     # Speed
     cmd_speed = subparsers.add_parser("speed", help="Set pattern playback speed (1-10)")
@@ -126,9 +121,13 @@ async def main() -> None:
             )
 
         elif args.command == "effect":
-            if args.name == "rainbow":
-                await controller.async_set_rainbow(True, zone=args.zone)
-                cli_logger.info("Activated Rainbow Effect (Zone 0x%02X).", args.zone)
+            if args.name == "stop":
+                await controller.async_stop_effect(zone=args.zone)
+                cli_logger.info("Stopped the effect (Zone 0x%02X).", args.zone)
+            else:
+                effect = EFFECT_NAMES[args.name]
+                await controller.async_set_effect(effect, zone=args.zone)
+                cli_logger.info("Started %s (Zone 0x%02X).", effect, args.zone)
 
         elif args.command == "speed":
             await controller.async_set_speed(args.val, zone=args.zone)
