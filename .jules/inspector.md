@@ -57,3 +57,16 @@ tests/test_send_failure_cleanup.py. Mocking note: unittest.mock.patch turns the
 async open_connection into an AsyncMock, so `mock.return_value = (reader, writer)`
 works with the real asyncio.wait_for. The repo is now essentially exhaustively
 covered — future runs should expect no_change unless new source lands.
+
+## 2026-12-26 - async_run_to_completion cancellation branch
+**Learning:** entity.async_run_to_completion had no direct tests; the light/number
+tests only covered it indirectly via mocked sends. The cancellation branch's done
+callback (consuming a late failure so asyncio never logs "Task exception was
+never retrieved") is observable only at task finalization: the cancelled outer
+task pins the inner one via its _fut_waiter, so you must `del task`, clear every
+list holding the inner task, spin the loop with sleep(0), then `del late` +
+gc.collect() to trigger __del__ inside the test. Install a custom loop exception
+handler and check caplog for "never retrieved". Verified: removing the callback
+fails the test; cancelling the inner task fails two tests. Covered in
+tests/test_run_to_completion.py (4 tests). The repo remains essentially fully
+covered — this was the last named gap.
