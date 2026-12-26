@@ -205,8 +205,8 @@ uv run pytest tests/
 
 If the integration doesn't seem to be working, here are the steps to isolate the problem:
 
-### 1. Close the Mobile App
-The hardware controller only supports **one active TCP connection at a time**. If you have the official TouchDial mobile app open on your phone, Home Assistant will be blocked from sending commands. Force-close the app and try again.
+### 1. Using the TouchDial Mobile App at the Same Time
+You can control the lights from the official TouchDial mobile app and from Home Assistant at the same time (tested on one controller). Home Assistant cannot see changes made in the app, so it keeps showing the last state it sent. If Home Assistant cannot connect, close the app and try again, in case the app is using the connection.
 
 Additionally, the hardware requires commands to be sent individually (one TCP connection for each command) with a 0.1s delay between payloads (`THROTTLE_DELAY` in `const.py`). The integration does this automatically with a command queue:
 

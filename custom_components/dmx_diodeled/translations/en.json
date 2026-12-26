@@ -38,7 +38,7 @@
       "reconfigure_successful": "The controller was reconfigured successfully"
     },
     "error": {
-      "cannot_connect": "Could not connect to the controller. Check the IP address and port, and close the TouchDial mobile app (the controller accepts only one connection at a time)."
+      "cannot_connect": "Could not connect to the controller. Check the IP address and port, and that the controller is on. If it still fails, close the TouchDial mobile app and try again."
     }
   },
   "options": {
