@@ -11,5 +11,5 @@
     {"hostname": "hf-lpb100"}
   ],
   "iot_class": "assumed_state",
-  "version": "0.6.0"
+  "version": "0.7.0"
 }
