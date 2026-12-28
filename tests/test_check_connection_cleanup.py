@@ -20,7 +20,9 @@ from custom_components.dmx_diodeled.dmx_controller import DiodLEDController
 
 def _fake_writer(wait_closed_error: Exception | None) -> Any:
     """A stream writer whose wait_closed() fails like a stuck/half-open peer."""
-    writer = unittest.mock.AsyncMock()
+    # StreamWriter.close() is synchronous; only wait_closed() is awaitable.
+    writer = unittest.mock.MagicMock()
+    writer.wait_closed = unittest.mock.AsyncMock()
     if wait_closed_error is not None:
         writer.wait_closed.side_effect = wait_closed_error
     return writer
