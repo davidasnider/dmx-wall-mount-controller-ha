@@ -70,3 +70,13 @@ handler and check caplog for "never retrieved". Verified: removing the callback
 fails the test; cancelling the inner task fails two tests. Covered in
 tests/test_run_to_completion.py (4 tests). The repo remains essentially fully
 covered — this was the last named gap.
+
+## 2026-12-28 - async_check_connection cleanup-failure branch
+**Learning:** The last untested error path was the `except (TimeoutError, OSError): pass`
+around `writer.wait_closed()` in dmx_controller.async_check_connection's finally block: a
+probe connection that cannot be closed cleanly must still count as reachable (the connect
+succeeded — that is the only reachability signal). Covered in
+tests/test_check_connection_cleanup.py (3 tests, including a lock-release check bounded by
+asyncio.wait_for so a leaked lock fails instead of hanging). Mutation-verified: removing the
+swallow guard fails both parameterized cases. The repo is now exhaustively covered — future
+runs should expect no_change unless new source lands.
