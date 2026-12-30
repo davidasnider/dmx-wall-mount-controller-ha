@@ -20,3 +20,6 @@
 
 ## 2026-12-25 - Added docstring to DMXDiscoveryProtocol.__init__
 **Learning:** Closed the gap noted on 2026-12-21: discovery.py's `__init__` now has a docstring. Note the 2026-12-21 claim "every other class __init__ does" was slightly off — the private `_Request` and `_QueuedCommand` classes in dmx_controller.py also lack __init__ docstrings, but they rely on their class docstrings, so that pattern is fine. Every public class __init__ now has one; future runs should look at README claims vs code (e.g., the "documented up to version 0.4.61" footer note vs manifest 0.5.0) or docstring-vs-body mismatches instead.
+
+## 2026-12-29 - Updated stale version footer in README
+**Learning:** The README's closing note ("tested, verified, and documented up to version X") is maintained by hand and had been stuck at 0.4.61 while the manifest moved to 0.7.0 — the 0.7.0 release commit (#197) updated every other doc but missed it. Future runs: check this footer against manifest.json after any release; TODO.md's dated hardware findings (latest 2026-12-25: effects, speed, zones) are the evidence base for what "tested" means here. All module docstrings and README claims re-verified consistent this run; no other gaps found.
