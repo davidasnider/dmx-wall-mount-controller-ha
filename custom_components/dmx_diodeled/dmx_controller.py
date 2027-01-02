@@ -299,17 +299,18 @@ class DiodLEDController:
     async def _async_send_packet(self, payload: bytes) -> None:
         """Send one packet over its own TCP connection."""
         async with self._lock:
-            # SECURITY: Escape all control/non-printable chars to prevent Log Injection.
-            # ascii() escapes every non-printable and non-ASCII character, not
-            # just \n/\r, so e.g. NUL, ESC and U+2028 can never reach the logs raw.
-            sanitized_ip = ascii(str(self.ip))[1:-1]
-
             # Throttling
             elapsed = time.monotonic() - self._last_send_time
             if elapsed < THROTTLE_DELAY:
                 await asyncio.sleep(THROTTLE_DELAY - elapsed)
 
             if LOGGER.isEnabledFor(logging.DEBUG):
+                # SECURITY: Escape all control/non-printable chars to prevent Log
+                # Injection. ascii() escapes every non-printable and non-ASCII
+                # character, not just \n/\r, so e.g. NUL, ESC and U+2028 can never
+                # reach the logs raw. Sanitize only when a log will use it, so
+                # sends do not pay for escaping when DEBUG is off.
+                sanitized_ip = ascii(str(self.ip))[1:-1]
                 LOGGER.debug(
                     "Sending command payload to %s:%s - %s",
                     sanitized_ip,
@@ -346,7 +347,8 @@ class DiodLEDController:
                 # surrounding quotes, so it must not be sliced like a string's.
                 LOGGER.error(
                     "Failed to communicate with DMX controller at %s:%s. Error: %s",
-                    sanitized_ip,
+                    # Same escaping as the debug line above (see SECURITY note).
+                    ascii(str(self.ip))[1:-1],
                     self.port,
                     ascii(err),
                 )
